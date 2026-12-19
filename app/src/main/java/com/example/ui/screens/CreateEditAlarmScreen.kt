@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,7 +9,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,31 +32,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Palette
-import com.example.ui.components.VoiceRecorderDialog
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,8 +53,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -92,11 +78,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.alarm.CustomToneManager
 import com.example.alarm.SoundManager
 import com.example.alarm.VibrationHelper
 import com.example.data.model.Alarm
@@ -106,28 +93,29 @@ import com.example.data.model.ChallengeType
 import com.example.data.model.VibrationPattern
 import com.example.data.model.WakeUpTheme
 import com.example.ui.ChronosViewModel
-import com.example.ui.theme.AmberGlow
-import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal
-import com.example.ui.theme.CharcoalBorder
-import com.example.ui.theme.CharcoalLight
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.TextDisabled
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.components.SoundPickerRow
+import com.example.ui.components.VibrationChooserSheet
+import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
 private val DAYS_LIST = listOf(
-    Calendar.SUNDAY to "Sun",
-    Calendar.MONDAY to "Mon",
-    Calendar.TUESDAY to "Tue",
-    Calendar.WEDNESDAY to "Wed",
-    Calendar.THURSDAY to "Thu",
-    Calendar.FRIDAY to "Fri",
-    Calendar.SATURDAY to "Sat"
+    Calendar.SUNDAY to "S",
+    Calendar.MONDAY to "M",
+    Calendar.TUESDAY to "T",
+    Calendar.WEDNESDAY to "W",
+    Calendar.THURSDAY to "T",
+    Calendar.FRIDAY to "F",
+    Calendar.SATURDAY to "S"
+)
+
+private val ALARM_MODE_OPTIONS = listOf(
+    AlarmMode.NORMAL to "Normal",
+    AlarmMode.CHALLENGE_DISMISSAL to "Challenge to Dismiss",
+    AlarmMode.CHALLENGE_SNOOZE to "Challenge to Snooze",
+    AlarmMode.GUARANTEED to "Guaranteed Wake-Up",
+    AlarmMode.SUNRISE to "Sunrise"
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -147,7 +135,10 @@ fun CreateEditAlarmScreen(
     var minute by remember { mutableIntStateOf(initialAlarm?.minute ?: 0) }
     var isAm by remember { mutableStateOf((initialAlarm?.hour ?: 7) < 12) }
 
-    var label by remember { mutableStateOf(initialAlarm?.name ?: "Alarm") }
+    var label by remember {
+        val raw = initialAlarm?.name ?: ""
+        mutableStateOf(if (raw == "Alarm") "" else raw)
+    }
     var selectedDays by remember {
         mutableStateOf(
             initialAlarm?.daysOfWeek ?: listOf(
@@ -159,57 +150,47 @@ fun CreateEditAlarmScreen(
             )
         )
     }
-
     var selectedGroupId by remember {
         mutableStateOf(initialAlarm?.groupId ?: defaultGroupId)
     }
 
-    // Audio / Ringtone
     var soundTitle by remember { mutableStateOf(initialAlarm?.soundTitle ?: "Cosmic Bell") }
     var soundUri by remember { mutableStateOf(initialAlarm?.soundUri) }
-    var customTones by remember { mutableStateOf(CustomToneManager.getSavedCustomTones(context)) }
 
-    // Sunrise Awakening
     var sunriseEnabled by remember { mutableStateOf(initialAlarm?.sunriseEnabled ?: false) }
     var sunriseDurationMinutes by remember { mutableIntStateOf(initialAlarm?.sunriseDurationMinutes ?: 10) }
     var showSunrisePreview by remember { mutableStateOf(false) }
 
-    // Vibration Pattern
     var vibrate by remember { mutableStateOf(initialAlarm?.vibrate ?: true) }
     var vibrationPattern by remember { mutableStateOf(initialAlarm?.vibrationPattern ?: VibrationPattern.HEARTBEAT) }
 
-    // Volume Ramp
     var gradualVolume by remember { mutableStateOf(initialAlarm?.gradualVolume ?: true) }
     var gradualDurationSeconds by remember { mutableIntStateOf(initialAlarm?.gradualDurationSeconds ?: 60) }
     var startVolume by remember { mutableStateOf(initialAlarm?.startVolume ?: 0.20f) }
 
-    // Custom Snooze (Time Away)
-    var autoSnoozeIntervalMinutes by remember { mutableIntStateOf(initialAlarm?.autoSnoozeIntervalMinutes ?: 5) }
-    var customSnoozeInput by remember { mutableStateOf(initialAlarm?.autoSnoozeIntervalMinutes?.toString() ?: "5") }
+    val prefs = remember { context.getSharedPreferences("chronos_user_prefs", Context.MODE_PRIVATE) }
+    val defaultSnoozeMinutes = remember { prefs.getInt("key_default_snooze_minutes", 5).coerceAtLeast(1) }
+    var autoSnoozeIntervalMinutes by remember {
+        mutableIntStateOf(initialAlarm?.autoSnoozeIntervalMinutes ?: defaultSnoozeMinutes)
+    }
+    var customSnoozeInput by remember {
+        mutableStateOf((initialAlarm?.autoSnoozeIntervalMinutes ?: defaultSnoozeMinutes).toString())
+    }
 
-    // Wake-Up Screen Visual Theme
-    var wakeUpTheme by remember { mutableStateOf(initialAlarm?.wakeUpTheme ?: WakeUpTheme.SOLAR_AMBER) }
-
-    // Challenges
+    val wakeUpTheme = remember { initialAlarm?.wakeUpTheme ?: WakeUpTheme.INDIGO_DAWN }
+    var alarmMode by remember { mutableStateOf(initialAlarm?.alarmMode ?: AlarmMode.NORMAL) }
     var challengeType by remember { mutableStateOf(initialAlarm?.challengeType ?: ChallengeType.NONE) }
     var challengeDifficulty by remember { mutableStateOf(initialAlarm?.challengeDifficulty ?: ChallengeDifficulty.MEDIUM) }
-    var problemCount by remember { mutableIntStateOf(initialAlarm?.mathProblemCount ?: 3) }
+    val problemCount = remember { initialAlarm?.mathProblemCount ?: 3 }
+    var ringDurationMinutes by remember { mutableIntStateOf(initialAlarm?.ringDurationMinutes ?: 3) }
+    var missedRepeatMinutes by remember { mutableIntStateOf(initialAlarm?.missedRepeatMinutes ?: 10) }
+    var showVibrationSheet by remember { mutableStateOf(false) }
 
-    var isPreviewPlaying by remember { mutableStateOf(false) }
-    var showVoiceRecorderDialog by remember { mutableStateOf(false) }
+    // Nothing expanded at first
+    var expandedRow by remember { mutableStateOf<String?>(null) }
 
-    // Audio file picker launcher
-    val audioPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val saved = CustomToneManager.saveCustomToneFromUri(context, uri)
-            if (saved != null) {
-                customTones = CustomToneManager.getSavedCustomTones(context)
-                soundTitle = saved.title
-                soundUri = saved.uriString
-            }
-        }
+    fun toggleRow(key: String) {
+        expandedRow = if (expandedRow == key) null else key
     }
 
     DisposableEffect(Unit) {
@@ -219,34 +200,44 @@ fun CreateEditAlarmScreen(
         }
     }
 
-    // Sunrise Simulation Preview Dialog
     if (showSunrisePreview) {
         SunriseSimulationDialog(onDismiss = { showSunrisePreview = false })
     }
 
-    // In-App Voice & Sound Recording Dialog
-    if (showVoiceRecorderDialog) {
-        VoiceRecorderDialog(
-            onDismiss = { showVoiceRecorderDialog = false },
-            onToneSaved = { newTone ->
-                customTones = CustomToneManager.getSavedCustomTones(context)
-                soundTitle = newTone.title
-                soundUri = newTone.uriString
-                showVoiceRecorderDialog = false
-            }
+    if (showVibrationSheet) {
+        VibrationChooserSheet(
+            selectedPattern = vibrationPattern,
+            onPatternSelected = { pattern ->
+                vibrationPattern = pattern
+                vibrate = true
+            },
+            onDismiss = { showVibrationSheet = false }
         )
     }
 
+    val selectedGroup = allGroups.firstOrNull { it.id == selectedGroupId }
+    val modeDisplayName = ALARM_MODE_OPTIONS.firstOrNull { it.first == alarmMode }?.second ?: "Normal"
+    val challengeValueText = if (challengeType == ChallengeType.NONE) {
+        "Off"
+    } else {
+        challengeType.displayName
+    }
+    val snoozeValueText = if (alarmMode == AlarmMode.GUARANTEED) {
+        "Off"
+    } else {
+        "$autoSnoozeIntervalMinutes min"
+    }
+
     Scaffold(
-        containerColor = DeepBlack,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (initialAlarm == null) "New Alarm" else "Edit Alarm",
+                        text = if (initialAlarm == null) "New alarm" else "Edit alarm",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 },
                 navigationIcon = {
@@ -254,11 +245,10 @@ fun CreateEditAlarmScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = TextPrimary
+                            tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = DeepBlack),
                 actions = {
                     if (initialAlarm != null) {
                         IconButton(
@@ -270,13 +260,89 @@ fun CreateEditAlarmScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Alarm",
+                                contentDescription = "Delete alarm",
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
+        },
+        bottomBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            SoundManager.stopPreview()
+                            val isChallengeMode = alarmMode == AlarmMode.CHALLENGE_DISMISSAL ||
+                                alarmMode == AlarmMode.CHALLENGE_SNOOZE
+                            val isGuaranteedMode = alarmMode == AlarmMode.GUARANTEED
+                            val alarmToSave = (initialAlarm ?: Alarm()).copy(
+                                name = label.trim().ifEmpty { "Alarm" },
+                                hour = hour,
+                                minute = minute,
+                                isEnabled = true,
+                                daysOfWeek = selectedDays,
+                                groupId = selectedGroupId,
+                                soundTitle = soundTitle,
+                                soundUri = soundUri,
+                                alarmMode = alarmMode,
+                                challengeType = if (isChallengeMode) {
+                                    if (challengeType == ChallengeType.NONE) ChallengeType.MATH else challengeType
+                                } else {
+                                    ChallengeType.NONE
+                                },
+                                challengeDifficulty = challengeDifficulty,
+                                mathProblemCount = problemCount,
+                                gradualVolume = if (isGuaranteedMode) false else gradualVolume,
+                                gradualDurationSeconds = gradualDurationSeconds,
+                                startVolume = if (isGuaranteedMode) 1.0f else startVolume,
+                                maxVolume = 1.0f,
+                                overrideSilentAndDnd = if (isGuaranteedMode) true else (initialAlarm?.overrideSilentAndDnd ?: true),
+                                vibrate = vibrate,
+                                vibrationPattern = vibrationPattern,
+                                autoSnoozeEnabled = !isGuaranteedMode,
+                                autoSnoozeIntervalMinutes = autoSnoozeIntervalMinutes,
+                                sunriseEnabled = if (alarmMode == AlarmMode.SUNRISE) true else sunriseEnabled,
+                                sunriseDurationMinutes = sunriseDurationMinutes,
+                                wakeUpTheme = wakeUpTheme,
+                                ringDurationMinutes = ringDurationMinutes,
+                                missedRepeatMinutes = missedRepeatMinutes
+                            )
+                            viewModel.saveAlarm(alarmToSave)
+                            onNavigateBack()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("save_alarm_button"),
+                        shape = RoundedCornerShape(28.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Text(
+                            text = "Save alarm",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         Column(
@@ -284,215 +350,161 @@ fun CreateEditAlarmScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(horizontal = 20.dp)
         ) {
-            // TIME PICKER CARD (Supports 12h and 24h formats: 12, 13, 14, 15... 23, 24)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Top: Time Picker Only (matching PDF page 3)
             Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Charcoal),
-                border = CardDefaults.outlinedCardBorder().copy(
-                    brush = androidx.compose.ui.graphics.SolidColor(CharcoalBorder)
-                ),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
+                val displayHour = if (use24Hour) hour else (if (hour % 12 == 0) 12 else hour % 12)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    val displayHour = if (use24Hour) hour else (if (hour % 12 == 0) 12 else hour % 12)
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        // Hour Box
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = CharcoalLight,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = String.format("%02d", displayHour),
-                                    fontSize = 52.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Column(modifier = Modifier.padding(start = 6.dp)) {
-                                    IconButton(
-                                        onClick = {
-                                            if (use24Hour) {
-                                                hour = (hour + 1) % 24
-                                            } else {
-                                                val newDisplay = if (displayHour == 12) 1 else displayHour + 1
-                                                hour = if (isAm) (if (newDisplay == 12) 0 else newDisplay) else (if (newDisplay == 12) 12 else newDisplay + 12)
-                                            }
-                                        },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Text("▲", color = AmberPrimary, fontSize = 12.sp)
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (use24Hour) {
-                                                hour = if (hour - 1 < 0) 23 else hour - 1
-                                            } else {
-                                                val newDisplay = if (displayHour == 1) 12 else displayHour - 1
-                                                hour = if (isAm) (if (newDisplay == 12) 0 else newDisplay) else (if (newDisplay == 12) 12 else newDisplay + 12)
-                                            }
-                                        },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Text("▼", color = AmberPrimary, fontSize = 12.sp)
-                                    }
-                                }
+                    TimeDigitTile(
+                        value = String.format("%02d", displayHour),
+                        onIncrement = {
+                            if (use24Hour) {
+                                hour = (hour + 1) % 24
+                            } else {
+                                val next = if (displayHour == 12) 1 else displayHour + 1
+                                hour = if (isAm) (if (next == 12) 0 else next) else (if (next == 12) 12 else next + 12)
                             }
-                        }
-
-                        Text(
-                            text = ":",
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AmberPrimary,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-
-                        // Minute Box
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = CharcoalLight,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = String.format("%02d", minute),
-                                    fontSize = 52.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Column(modifier = Modifier.padding(start = 6.dp)) {
-                                    IconButton(
-                                        onClick = { minute = (minute + 5) % 60 },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Text("▲", color = AmberPrimary, fontSize = 12.sp)
-                                    }
-                                    IconButton(
-                                        onClick = { minute = if (minute - 5 < 0) 55 else minute - 5 },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Text("▼", color = AmberPrimary, fontSize = 12.sp)
-                                    }
-                                }
+                        },
+                        onDecrement = {
+                            if (use24Hour) {
+                                hour = if (hour - 1 < 0) 23 else hour - 1
+                            } else {
+                                val prev = if (displayHour == 1) 12 else displayHour - 1
+                                hour = if (isAm) (if (prev == 12) 0 else prev) else (if (prev == 12) 12 else prev + 12)
                             }
-                        }
+                        },
+                        incDesc = "Increase hour",
+                        decDesc = "Decrease hour"
+                    )
 
-                        // AM/PM Selector (only when 12-hour format is active)
-                        if (!use24Hour) {
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isAm) AmberPrimary else CharcoalLight,
-                                    modifier = Modifier.clickable {
+                    Text(
+                        text = ":",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+
+                    TimeDigitTile(
+                        value = String.format("%02d", minute),
+                        onIncrement = { minute = (minute + 5) % 60 },
+                        onDecrement = { minute = if (minute - 5 < 0) 55 else minute - 5 },
+                        incDesc = "Increase minute",
+                        decDesc = "Decrease minute"
+                    )
+
+                    if (!use24Hour) {
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isAm) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
                                         if (!isAm) {
                                             isAm = true
                                             if (hour >= 12) hour -= 12
                                         }
                                     }
-                                ) {
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "AM",
-                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isAm) DeepBlack else TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        fontSize = 14.sp,
+                                        color = if (isAm) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
+                            }
 
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (!isAm) AmberPrimary else CharcoalLight,
-                                    modifier = Modifier.clickable {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (!isAm) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
                                         if (isAm) {
                                             isAm = false
                                             if (hour < 12) hour += 12
                                         }
                                     }
-                                ) {
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "PM",
-                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (!isAm) DeepBlack else TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        fontSize = 14.sp,
+                                        color = if (!isAm) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }
                         }
                     }
-
-                    if (use24Hour) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "24-Hour Military Format (00:00 - 23:59)",
-                            fontSize = 11.sp,
-                            color = AmberPrimary
-                        )
-                    }
                 }
             }
 
-            // Alarm Label
-            OutlinedTextField(
-                value = label,
-                onValueChange = { label = it },
-                label = { Text("Alarm Label") },
-                placeholder = { Text("e.g. Wake Up, Stand Up, Gym") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("alarm_label_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AmberPrimary,
-                    unfocusedBorderColor = CharcoalBorder,
-                    focusedLabelColor = AmberPrimary,
-                    unfocusedLabelColor = TextSecondary,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                )
-            )
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Repeat Days
-            Column {
-                Text(
-                    text = "Repeat Days",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextSecondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            // 1. Repeat
+            FlatExpandableRow(
+                title = "Repeat",
+                value = formatRepeatSummary(selectedDays),
+                expanded = expandedRow == "repeat",
+                onToggle = { toggleRow("repeat") },
+                testTag = "row_repeat"
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    DAYS_LIST.forEach { (dayInt, dayName) ->
+                    DAYS_LIST.forEach { (dayInt, dayLetter) ->
                         val isSelected = selectedDays.contains(dayInt)
                         Surface(
                             shape = CircleShape,
-                            color = if (isSelected) AmberPrimary else CharcoalLight,
-                            border = if (!isSelected) androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder) else null,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
+                                .clip(CircleShape)
                                 .clickable {
                                     selectedDays = if (isSelected) {
                                         selectedDays.filter { it != dayInt }
@@ -500,11 +512,15 @@ fun CreateEditAlarmScreen(
                                         selectedDays + dayInt
                                     }
                                 },
-                            contentColor = if (isSelected) DeepBlack else TextPrimary
+                            contentColor = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = dayName.take(1),
+                                    text = dayLetter,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
@@ -513,768 +529,53 @@ fun CreateEditAlarmScreen(
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // 🌅 GENTLE SUNRISE AWAKENING SECTION
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (sunriseEnabled) Color(0x22FF9800) else Charcoal
-                ),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (sunriseEnabled) Color(0xFFFF9800) else CharcoalBorder
-                ),
-                modifier = Modifier.fillMaxWidth()
+            // 2. Label
+            FlatExpandableRow(
+                title = "Label",
+                value = label.ifBlank { "None" },
+                expanded = expandedRow == "label",
+                onToggle = { toggleRow("label") },
+                testTag = "row_label"
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.WbSunny,
-                                contentDescription = null,
-                                tint = Color(0xFFFFB74D),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Gentle Sunrise Awakening",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Gradually illuminates screen with warm dawn radiance",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = sunriseEnabled,
-                            onCheckedChange = { sunriseEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeepBlack,
-                                checkedTrackColor = Color(0xFFFF9800)
-                            )
-                        )
-                    }
-
-                    if (sunriseEnabled) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Sunrise Light Duration (Before Audio Rings):",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(5, 10, 15, 20, 30).forEach { mins ->
-                                val isSelected = sunriseDurationMinutes == mins
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { sunriseDurationMinutes = mins },
-                                    label = { Text("${mins}m") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Color(0xFFFF9800),
-                                        selectedLabelColor = DeepBlack,
-                                        containerColor = CharcoalLight,
-                                        labelColor = TextPrimary
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { showSunrisePreview = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.WbSunny, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFFFB74D))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Preview Sunrise Ambient Light", color = Color(0xFFFFB74D), fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // 📳 WAKE-UP VIBRATION SECTION
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Charcoal),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Vibration,
-                                contentDescription = null,
-                                tint = AmberPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Wake-Up Vibration",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Custom tactile vibration pattern",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = vibrate,
-                            onCheckedChange = { vibrate = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeepBlack,
-                                checkedTrackColor = AmberPrimary
-                            )
-                        )
-                    }
-
-                    if (vibrate) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Vibration Pattern:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            VibrationPattern.values().forEach { pattern ->
-                                val isSelected = vibrationPattern == pattern
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        vibrationPattern = pattern
-                                        VibrationHelper.vibratePattern(context, pattern)
-                                    },
-                                    label = { Text(pattern.displayName) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = AmberPrimary,
-                                        selectedLabelColor = DeepBlack,
-                                        containerColor = CharcoalLight,
-                                        labelColor = TextPrimary
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(
-                            onClick = {
-                                VibrationHelper.vibratePattern(context, vibrationPattern)
-                                scope.launch {
-                                    delay(2000)
-                                    VibrationHelper.stopVibration(context)
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Default.Vibration, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Vibration Pattern", color = AmberPrimary, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // 🎵 WAKE-UP SOUND & CUSTOM RINGTONES (with Delete Ringtone)
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = AmberPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Wake-Up Sound & Music",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                    }
-
-                    TextButton(
-                        onClick = {
-                            if (isPreviewPlaying) {
-                                SoundManager.stopPreview()
-                                isPreviewPlaying = false
-                            } else {
-                                SoundManager.playPreview(context, scope, soundTitle, soundUri)
-                                isPreviewPlaying = true
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = AmberPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isPreviewPlaying) "Stop" else "Preview", color = AmberPrimary, fontSize = 12.sp)
-                    }
-                }
-
-                // Custom Ringtones
-                if (customTones.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Your Custom Ringtones",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberPrimary,
-                        fontWeight = FontWeight.SemiBold
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    placeholder = { Text("Label") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("alarm_label_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        customTones.forEach { customTone ->
-                            val isSelected = soundUri == customTone.uriString
-                            Surface(
-                                color = if (isSelected) AmberPrimary.copy(alpha = 0.2f) else Charcoal,
-                                shape = RoundedCornerShape(10.dp),
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary) else null,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable {
-                                                soundTitle = customTone.title
-                                                soundUri = customTone.uriString
-                                                if (isPreviewPlaying) {
-                                                    SoundManager.playPreview(context, scope, customTone.title, customTone.uriString)
-                                                }
-                                            },
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MusicNote,
-                                            contentDescription = null,
-                                            tint = if (isSelected) AmberPrimary else TextSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = customTone.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (isSelected) AmberPrimary else TextPrimary,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-
-                                    // DELETE RINGTONE BUTTON
-                                    IconButton(
-                                        onClick = {
-                                            CustomToneManager.removeCustomTone(context, customTone.uriString)
-                                            customTones = CustomToneManager.getSavedCustomTones(context)
-                                            if (soundUri == customTone.uriString) {
-                                                soundTitle = "Cosmic Bell"
-                                                soundUri = null
-                                            }
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete Ringtone",
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { audioPicker.launch("audio/*") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_import_custom_audio"),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = AmberPrimary)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Import .mp3", color = AmberPrimary, fontSize = 12.sp)
-                    }
-
-                    Button(
-                        onClick = { showVoiceRecorderDialog = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_record_custom_voice"),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AmberPrimary.copy(alpha = 0.2f),
-                            contentColor = AmberPrimary
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary)
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp), tint = AmberPrimary)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Record Voice", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Built-in Melodies",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SoundManager.BUILT_IN_SOUNDS.forEach { tone ->
-                        val isSelected = soundTitle == tone && soundUri == null
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                soundTitle = tone
-                                soundUri = null
-                                if (isPreviewPlaying) {
-                                    SoundManager.playPreview(context, scope, tone, null)
-                                }
-                            },
-                            label = { Text(tone, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AmberPrimary,
-                                selectedLabelColor = DeepBlack,
-                                containerColor = CharcoalLight,
-                                labelColor = TextPrimary
-                            )
-                        )
-                    }
-                }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
+            // 3. Sound
+            SoundPickerRow(
+                selectedTitle = soundTitle,
+                selectedUri = soundUri,
+                onSoundSelected = { title, uri ->
+                    soundTitle = title
+                    soundUri = uri
+                },
+                flatStyle = true
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-            // 🌱 GRADUAL VOLUME RAMP (20, 10 Minutes in the Garden)
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Charcoal),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                modifier = Modifier.fillMaxWidth()
+            // 4. Group
+            FlatExpandableRow(
+                title = "Group",
+                value = selectedGroup?.name ?: "None",
+                expanded = expandedRow == "group",
+                onToggle = { toggleRow("group") },
+                testTag = "row_group"
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.VolumeUp,
-                                contentDescription = null,
-                                tint = Color(0xFF34D399),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Gradual Volume Ramp",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Gentle volume escalation for peaceful awakening",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = gradualVolume,
-                            onCheckedChange = { gradualVolume = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeepBlack,
-                                checkedTrackColor = Color(0xFF34D399)
-                            )
-                        )
-                    }
-
-                    if (gradualVolume) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Ramp Duration:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                30 to "30s",
-                                60 to "1 min",
-                                300 to "5 min",
-                                600 to "10 min in the garden",
-                                1200 to "20 min in the garden"
-                            ).forEach { (secs, text) ->
-                                val isSelected = gradualDurationSeconds == secs
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { gradualDurationSeconds = secs },
-                                    label = { Text(text) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Color(0xFF34D399),
-                                        selectedLabelColor = DeepBlack,
-                                        containerColor = CharcoalLight,
-                                        labelColor = TextPrimary
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // 💤 CUSTOM SNOOZE / "TIME AWAY" (Fully flexible, no fixed presets)
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Charcoal),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Bedtime,
-                            contentDescription = null,
-                            tint = CyanAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Custom Snooze / Time Away",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Set any exact duration for snooze / time away (1 - 180 min)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Stepper Adjustment Row (Flexible custom minutes, no fixed presets)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(-10, -5, -1, 1, 5, 10).forEach { delta ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = CharcoalLight,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                                modifier = Modifier
-                                    .clickable {
-                                        val newMins = (autoSnoozeIntervalMinutes + delta).coerceIn(1, 180)
-                                        autoSnoozeIntervalMinutes = newMins
-                                        customSnoozeInput = newMins.toString()
-                                    }
-                            ) {
-                                Text(
-                                    text = if (delta > 0) "+$delta" else "$delta",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (delta > 0) CyanAccent else TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Direct exact minutes input
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = customSnoozeInput,
-                            onValueChange = { newVal ->
-                                val filtered = newVal.filter { it.isDigit() }.take(3)
-                                customSnoozeInput = filtered
-                                val parsed = filtered.toIntOrNull()
-                                if (parsed != null && parsed in 1..180) {
-                                    autoSnoozeIntervalMinutes = parsed
-                                }
-                            },
-                            label = { Text("Custom Snooze Minutes") },
-                            placeholder = { Text("e.g. 7, 13, 24") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyanAccent,
-                                unfocusedBorderColor = CharcoalBorder,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = CyanAccent.copy(alpha = 0.15f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = "${autoSnoozeIntervalMinutes}m away",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CyanAccent,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // 🎨 WAKE-UP SCREEN VISUAL THEME CUSTOMIZATION
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Charcoal),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = null,
-                            tint = Color(wakeUpTheme.primaryColorHex),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Wake-Up Screen Visual Theme",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Choose ambient colors and atmosphere for the ringing screen",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Theme Selection Cards
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WakeUpTheme.values().forEach { themeOption ->
-                            val isSelected = wakeUpTheme == themeOption
-                            val themeColor = Color(themeOption.primaryColorHex)
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) CharcoalLight else Charcoal,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) themeColor else CharcoalBorder
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { wakeUpTheme = themeOption }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(themeColor)
-                                            .border(2.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = themeOption.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) themeColor else TextPrimary
-                                        )
-                                        Text(
-                                            text = themeOption.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = themeColor.copy(alpha = 0.2f)
-                                        ) {
-                                            Text(
-                                                text = "ACTIVE",
-                                                color = themeColor,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.sp,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Divider(color = CharcoalBorder.copy(alpha = 0.5f))
-
-            // Wake-Up Challenge
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Extension,
-                        contentDescription = null,
-                        tint = AmberGlow,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Wake-Up Challenge",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ChallengeType.values().forEach { type ->
-                        val isSelected = challengeType == type
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { challengeType = type },
-                            label = { Text(type.displayName, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AmberGlow,
-                                selectedLabelColor = DeepBlack,
-                                containerColor = CharcoalLight,
-                                labelColor = TextPrimary
-                            )
-                        )
-                    }
-                }
-
-                if (challengeType != ChallengeType.NONE) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChallengeDifficulty.values().forEach { diff ->
-                            val isSelected = challengeDifficulty == diff
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { challengeDifficulty = diff },
-                                label = { Text(diff.displayName, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AmberPrimary.copy(alpha = 0.8f),
-                                    selectedLabelColor = DeepBlack,
-                                    containerColor = CharcoalLight,
-                                    labelColor = TextPrimary
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Group Assignment
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = AmberPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Assign to Group",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1282,23 +583,19 @@ fun CreateEditAlarmScreen(
                     FilterChip(
                         selected = selectedGroupId == null,
                         onClick = { selectedGroupId = null },
-                        label = { Text("None (Single)") },
+                        label = { Text("None") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AmberPrimary,
-                            selectedLabelColor = DeepBlack,
-                            containerColor = CharcoalLight,
-                            labelColor = TextPrimary
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                         )
                     )
-
                     allGroups.forEach { group ->
                         val isSelected = selectedGroupId == group.id
                         val groupColor = try {
                             Color(android.graphics.Color.parseColor(group.colorHex))
                         } catch (_: Exception) {
-                            AmberPrimary
+                            MaterialTheme.colorScheme.primary
                         }
-
                         FilterChip(
                             selected = isSelected,
                             onClick = {
@@ -1308,6 +605,9 @@ fun CreateEditAlarmScreen(
                                 if (group.groupChallengeType != ChallengeType.NONE) {
                                     challengeType = group.groupChallengeType
                                     challengeDifficulty = group.groupChallengeDifficulty
+                                    if (alarmMode == AlarmMode.NORMAL) {
+                                        alarmMode = AlarmMode.CHALLENGE_DISMISSAL
+                                    }
                                 }
                             },
                             leadingIcon = {
@@ -1321,106 +621,522 @@ fun CreateEditAlarmScreen(
                             label = { Text(group.name) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = groupColor,
-                                selectedLabelColor = DeepBlack,
-                                containerColor = CharcoalLight,
-                                labelColor = TextPrimary
+                                selectedLabelColor = Color(0xFF0F1224)
                             )
                         )
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Save Alarm Button
-            Button(
-                onClick = {
-                    SoundManager.stopPreview()
-                    val alarmToSave = (initialAlarm ?: Alarm()).copy(
-                        name = label.trim().ifEmpty { "Alarm" },
-                        hour = hour,
-                        minute = minute,
-                        isEnabled = true,
-                        daysOfWeek = selectedDays,
-                        groupId = selectedGroupId,
-                        soundTitle = soundTitle,
-                        soundUri = soundUri,
-                        alarmMode = when {
-                            sunriseEnabled -> AlarmMode.SUNRISE
-                            challengeType != ChallengeType.NONE -> AlarmMode.CHALLENGE_DISMISSAL
-                            else -> AlarmMode.NORMAL
-                        },
-                        challengeType = challengeType,
-                        challengeDifficulty = challengeDifficulty,
-                        mathProblemCount = problemCount,
-                        gradualVolume = gradualVolume,
-                        gradualDurationSeconds = gradualDurationSeconds,
-                        startVolume = startVolume,
-                        vibrate = vibrate,
-                        vibrationPattern = vibrationPattern,
-                        autoSnoozeIntervalMinutes = autoSnoozeIntervalMinutes,
-                        sunriseEnabled = sunriseEnabled,
-                        sunriseDurationMinutes = sunriseDurationMinutes,
-                        wakeUpTheme = wakeUpTheme
-                    )
-                    viewModel.saveAlarm(alarmToSave)
-                    onNavigateBack()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("save_alarm_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AmberPrimary,
-                    contentColor = DeepBlack
-                )
+            // 5. Challenge (segmented bar matching PDF page 3)
+            FlatExpandableRow(
+                title = "Challenge",
+                value = challengeValueText,
+                expanded = expandedRow == "challenge",
+                onToggle = { toggleRow("challenge") },
+                testTag = "row_challenge"
             ) {
-                Text(
-                    text = if (initialAlarm == null) "Create Alarm" else "Save Changes",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-            }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp)
+                        ) {
+                            ChallengeType.values().forEach { type ->
+                                val isSelected = challengeType == type
+                                Surface(
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            challengeType = type
+                                            if (type == ChallengeType.NONE) {
+                                                if (alarmMode == AlarmMode.CHALLENGE_DISMISSAL || alarmMode == AlarmMode.CHALLENGE_SNOOZE) {
+                                                    alarmMode = AlarmMode.NORMAL
+                                                }
+                                            } else {
+                                                if (alarmMode != AlarmMode.CHALLENGE_SNOOZE) {
+                                                    alarmMode = AlarmMode.CHALLENGE_DISMISSAL
+                                                }
+                                            }
+                                        }
+                                        .testTag("challenge_type_chip_${type.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = if (type == ChallengeType.NONE) "Off" else type.displayName,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-            // Direct Delete Alarm Button
-            if (initialAlarm != null) {
-                OutlinedButton(
-                    onClick = {
-                        viewModel.deleteAlarm(initialAlarm)
-                        onNavigateBack()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("delete_alarm_bottom_btn"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Delete Alarm", fontWeight = FontWeight.Bold)
+                    // Show difficulty only after a challenge is chosen
+                    AnimatedVisibility(visible = challengeType != ChallengeType.NONE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Difficulty",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp)
+                                ) {
+                                    ChallengeDifficulty.values().forEach { diff ->
+                                        val isSelected = challengeDifficulty == diff
+                                        Surface(
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            shape = RoundedCornerShape(20.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 38.dp)
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .clickable { challengeDifficulty = diff }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = diff.displayName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-            Spacer(modifier = Modifier.height(32.dp))
+            // 6. Mode (Sunrise options shown only when Sunrise is chosen)
+            FlatExpandableRow(
+                title = "Mode",
+                value = modeDisplayName,
+                expanded = expandedRow == "mode",
+                onToggle = { toggleRow("mode") },
+                testTag = "row_mode"
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ALARM_MODE_OPTIONS.forEach { (mode, labelText) ->
+                            val isSelected = alarmMode == mode
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    alarmMode = mode
+                                    when (mode) {
+                                        AlarmMode.CHALLENGE_DISMISSAL,
+                                        AlarmMode.CHALLENGE_SNOOZE -> {
+                                            if (challengeType == ChallengeType.NONE) {
+                                                challengeType = ChallengeType.MATH
+                                            }
+                                        }
+                                        AlarmMode.SUNRISE -> sunriseEnabled = true
+                                        AlarmMode.GUARANTEED -> {
+                                            gradualVolume = false
+                                            startVolume = 1.0f
+                                        }
+                                        AlarmMode.NORMAL -> sunriseEnabled = false
+                                    }
+                                },
+                                label = { Text(labelText) },
+                                modifier = Modifier.testTag("alarm_mode_chip_${mode.name.lowercase()}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = alarmMode == AlarmMode.SUNRISE) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(5, 10, 15, 20, 30).forEach { mins ->
+                                    FilterChip(
+                                        selected = sunriseDurationMinutes == mins,
+                                        onClick = { sunriseDurationMinutes = mins },
+                                        label = { Text("${mins}m") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { showSunrisePreview = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Preview")
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+            // 7. Snooze
+            FlatExpandableRow(
+                title = "Snooze",
+                value = snoozeValueText,
+                expanded = expandedRow == "snooze" && alarmMode != AlarmMode.GUARANTEED,
+                onToggle = {
+                    if (alarmMode != AlarmMode.GUARANTEED) toggleRow("snooze")
+                },
+                testTag = "row_snooze"
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(-10, -5, -1, 1, 5, 10).forEach { delta ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        val newMins = (autoSnoozeIntervalMinutes + delta).coerceIn(1, 180)
+                                        autoSnoozeIntervalMinutes = newMins
+                                        customSnoozeInput = newMins.toString()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (delta > 0) "+$delta" else "$delta",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (delta > 0) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customSnoozeInput,
+                        onValueChange = { newVal ->
+                            val filtered = newVal.filter { it.isDigit() }.take(3)
+                            customSnoozeInput = filtered
+                            val parsed = filtered.toIntOrNull()
+                            if (parsed != null && parsed in 1..180) {
+                                autoSnoozeIntervalMinutes = parsed
+                            }
+                        },
+                        label = { Text("Minutes") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+            // 8. Ring for (1, 2, 3, 5, 10, 15 min)
+            FlatExpandableRow(
+                title = "Ring for",
+                value = "$ringDurationMinutes min",
+                expanded = expandedRow == "ring_for",
+                onToggle = { toggleRow("ring_for") },
+                testTag = "row_ring_for"
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1, 2, 3, 5, 10, 15).forEach { mins ->
+                        FilterChip(
+                            selected = ringDurationMinutes == mins,
+                            onClick = {
+                                ringDurationMinutes = mins
+                                expandedRow = null
+                            },
+                            label = { Text("$mins min") },
+                            modifier = Modifier.testTag("ring_for_chip_$mins"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+            // 9. If missed (Don't repeat, 10, 15, 20, 25, 30 min)
+            FlatExpandableRow(
+                title = "If missed",
+                value = if (missedRepeatMinutes == 0) "Don't repeat" else "$missedRepeatMinutes min",
+                expanded = expandedRow == "if_missed",
+                onToggle = { toggleRow("if_missed") },
+                testTag = "row_if_missed"
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0, 10, 15, 20, 25, 30).forEach { mins ->
+                        FilterChip(
+                            selected = missedRepeatMinutes == mins,
+                            onClick = {
+                                missedRepeatMinutes = mins
+                                expandedRow = null
+                            },
+                            label = { Text(if (mins == 0) "Don't repeat" else "$mins min") },
+                            modifier = Modifier.testTag("if_missed_chip_$mins"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+            // 10. Vibration (tapping name opens VibrationChooserSheet; inline Switch stays on right)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                    .testTag("row_vibration"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Vibration",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable { showVibrationSheet = true }
+                        .padding(vertical = 12.dp)
+                        .testTag("vibration_name_button")
+                )
+                Switch(
+                    checked = vibrate,
+                    onCheckedChange = { vibrate = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        uncheckedBorderColor = Color.Transparent
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
+private fun TimeDigitTile(
+    value: String,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    incDesc: String,
+    decDesc: String
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(onClick = onIncrement, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = incDesc,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.size(width = 96.dp, height = 84.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = value,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        IconButton(onClick = onDecrement, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = decDesc,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlatExpandableRow(
+    title: String,
+    value: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 4.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp)
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ChevronRight,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, bottom = 16.dp)
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+private fun formatRepeatSummary(days: List<Int>): String {
+    if (days.isEmpty()) return "Once"
+    if (days.size == 7) return "Every day"
+    val weekdays = listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
+    val weekends = listOf(Calendar.SATURDAY, Calendar.SUNDAY)
+    if (days.size == 5 && days.containsAll(weekdays)) return "Mon - Fri"
+    if (days.size == 2 && days.containsAll(weekends)) return "Sat - Sun"
+
+    val dayNames = mapOf(
+        Calendar.SUNDAY to "Sun",
+        Calendar.MONDAY to "Mon",
+        Calendar.TUESDAY to "Tue",
+        Calendar.WEDNESDAY to "Wed",
+        Calendar.THURSDAY to "Thu",
+        Calendar.FRIDAY to "Fri",
+        Calendar.SATURDAY to "Sat"
+    )
+    return days.sorted().mapNotNull { dayNames[it] }.joinToString(", ")
+}
+
+@Composable
 fun SunriseSimulationDialog(onDismiss: () -> Unit) {
-    val infiniteTransition = rememberInfiniteTransition()
+    val infiniteTransition = rememberInfiniteTransition(label = "sunrise")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(4000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
-        )
+        ),
+        label = "sunrise_pulse"
     )
 
     Dialog(
@@ -1462,28 +1178,22 @@ fun SunriseSimulationDialog(onDismiss: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.height(32.dp))
                 Text(
-                    text = "🌅 Gentle Sunrise Light",
+                    text = "Sunrise Preview",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Natural dawn radiance illuminates the room before audio alarm triggers",
-                    fontSize = 14.sp,
-                    color = Color(0xFFFFE0B2),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    color = Color.White,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(48.dp))
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = DeepBlack.copy(alpha = 0.8f),
+                        containerColor = Color(0xFF0F1224).copy(alpha = 0.8f),
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(24.dp)
                 ) {
-                    Text("Close Preview", fontWeight = FontWeight.Bold)
+                    Text("Close", fontWeight = FontWeight.Bold)
                 }
             }
         }

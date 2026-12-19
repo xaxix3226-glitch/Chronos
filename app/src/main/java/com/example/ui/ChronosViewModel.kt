@@ -2,13 +2,13 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ChronosApp
 import com.example.data.model.Alarm
 import com.example.data.model.AlarmGroup
 import com.example.data.model.AlarmLog
-import com.example.data.model.WorldCity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,7 +43,11 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
     private val repository = app.repository
     private val prefs = application.getSharedPreferences("chronos_user_prefs", Context.MODE_PRIVATE)
 
+    private val _hasLoadedAlarms = MutableStateFlow(false)
+    val hasLoadedAlarms: StateFlow<Boolean> = _hasLoadedAlarms.asStateFlow()
+
     val allAlarms: StateFlow<List<Alarm>> = repository.allAlarms
+        .onEach { _hasLoadedAlarms.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allGroups: StateFlow<List<AlarmGroup>> = repository.allGroups
@@ -74,22 +80,18 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
 
     private var timerTickerJob: Job? = null
 
-    // Default world cities
-    private val _worldCities = MutableStateFlow(
-        listOf(
-            WorldCity("1", "New York", "United States", "America/New_York", isPinned = true),
-            WorldCity("2", "London", "United Kingdom", "Europe/London", isPinned = true),
-            WorldCity("3", "Tokyo", "Japan", "Asia/Tokyo", isPinned = true),
-            WorldCity("4", "Paris", "France", "Europe/Paris"),
-            WorldCity("5", "Sydney", "Australia", "Australia/Sydney"),
-            WorldCity("6", "Dubai", "United Arab Emirates", "Asia/Dubai"),
-            WorldCity("7", "Singapore", "Singapore", "Asia/Singapore"),
-            WorldCity("8", "San Francisco", "United States", "America/Los_Angeles")
-        )
-    )
-    val worldCities: StateFlow<List<WorldCity>> = _worldCities.asStateFlow()
+    private val duplicateSaveLock = Any()
+    private val recentAlarmSaves = mutableMapOf<String, Long>()
+    private val recentGroupSaves = mutableMapOf<String, Long>()
 
     init {
+        viewModelScope.launch {
+            try {
+                repository.allAlarms.first()
+            } finally {
+                _hasLoadedAlarms.value = true
+            }
+        }
         checkAndResetExpiredGroupSnoozes()
         startTimerTicker()
     }
@@ -113,6 +115,7 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun saveAlarm(alarm: Alarm) {
+        if (isDuplicateSave(recentAlarmSaves, alarmSaveKey(alarm))) return
         viewModelScope.launch {
             repository.saveAlarm(alarm)
         }
@@ -142,9 +145,67 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun saveGroup(group: AlarmGroup, applyDefaultsToExistingAlarms: Boolean = false) {
+        if (isDuplicateSave(recentGroupSaves, groupSaveKey(group))) return
         viewModelScope.launch {
             repository.saveGroup(group, applyDefaultsToExistingAlarms)
         }
+    }
+
+    private fun isDuplicateSave(cache: MutableMap<String, Long>, key: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(duplicateSaveLock) {
+            cache.entries.removeAll { now - it.value >= DUPLICATE_SAVE_WINDOW_MS }
+            val lastSavedAt = cache[key]
+            if (lastSavedAt != null && now - lastSavedAt < DUPLICATE_SAVE_WINDOW_MS) {
+                return true
+            }
+            cache[key] = now
+            return false
+        }
+    }
+
+    private fun alarmSaveKey(alarm: Alarm): String = buildString {
+        append(alarm.id).append('|')
+        append(alarm.name.trim()).append('|')
+        append(alarm.hour).append(':').append(alarm.minute).append('|')
+        append(alarm.daysOfWeek.sorted().joinToString(",")).append('|')
+        append(alarm.groupId).append('|')
+        append(alarm.specificDateMillis).append('|')
+        append(alarm.isEnabled).append('|')
+        append(alarm.soundTitle).append('|')
+        append(alarm.soundUri).append('|')
+        append(alarm.vibrate).append('|')
+        append(alarm.vibrationPattern).append('|')
+        append(alarm.gradualVolume).append('|')
+        append(alarm.startVolume).append('|')
+        append(alarm.maxVolume).append('|')
+        append(alarm.gradualDurationSeconds).append('|')
+        append(alarm.autoSnoozeEnabled).append('|')
+        append(alarm.autoSnoozeIntervalMinutes).append('|')
+        append(alarm.alarmMode).append('|')
+        append(alarm.challengeType).append('|')
+        append(alarm.challengeDifficulty).append('|')
+        append(alarm.mathProblemCount).append('|')
+        append(alarm.overrideSilentAndDnd).append('|')
+        append(alarm.sunriseEnabled).append('|')
+        append(alarm.sunriseDurationMinutes).append('|')
+        append(alarm.wakeUpTheme).append('|')
+        append(alarm.ringDurationMinutes).append('|')
+        append(alarm.missedRepeatMinutes)
+    }
+
+    private fun groupSaveKey(group: AlarmGroup): String = buildString {
+        append(group.id).append('|')
+        append(group.name.trim().lowercase()).append('|')
+        append(group.isEnabled).append('|')
+        append(group.colorHex).append('|')
+        append(group.iconName).append('|')
+        append(group.defaultSoundTitle).append('|')
+        append(group.defaultSoundUri).append('|')
+        append(group.groupChallengeType).append('|')
+        append(group.groupChallengeDifficulty).append('|')
+        append(group.isSnoozedForToday).append('|')
+        append(group.snoozedUntilTimestamp)
     }
 
     fun toggleGroup(groupId: Long, isEnabled: Boolean) {
@@ -177,12 +238,6 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
     fun checkAndResetExpiredGroupSnoozes() {
         viewModelScope.launch {
             repository.checkAndResetExpiredGroupSnoozes()
-        }
-    }
-
-    fun togglePinWorldCity(cityId: String) {
-        _worldCities.value = _worldCities.value.map {
-            if (it.id == cityId) it.copy(isPinned = !it.isPinned) else it
         }
     }
 
@@ -314,5 +369,9 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
                 timer
             }
         }
+    }
+
+    companion object {
+        private const val DUPLICATE_SAVE_WINDOW_MS = 2_000L
     }
 }

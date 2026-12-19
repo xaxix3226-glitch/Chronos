@@ -8,15 +8,26 @@ import android.os.VibratorManager
 import com.example.data.model.VibrationPattern
 
 object VibrationHelper {
-    fun vibratePattern(context: Context, pattern: VibrationPattern) {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun getVibrator(context: Context): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
             manager?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
+        }
+    }
 
+    private fun timingsFor(pattern: VibrationPattern): LongArray = when (pattern) {
+        VibrationPattern.CONSTANT -> longArrayOf(0, 600)
+        VibrationPattern.PULSE -> longArrayOf(0, 300, 200, 300)
+        VibrationPattern.HEARTBEAT -> longArrayOf(0, 150, 100, 150)
+        VibrationPattern.GRADUAL -> longArrayOf(0, 100, 150, 250, 150, 450)
+        VibrationPattern.EARTHQUAKE -> longArrayOf(0, 50, 50, 100, 50, 200, 50, 350)
+    }
+
+    fun vibratePattern(context: Context, pattern: VibrationPattern) {
+        val vibrator = getVibrator(context) ?: return
         val timings = when (pattern) {
             VibrationPattern.CONSTANT -> longArrayOf(0, 1000, 200)
             VibrationPattern.PULSE -> longArrayOf(0, 300, 200, 300, 200)
@@ -33,15 +44,19 @@ object VibrationHelper {
         }
     }
 
-    fun stopVibration(context: Context) {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            manager?.defaultVibrator
+    fun vibrateOneCycle(context: Context, pattern: VibrationPattern) {
+        val vibrator = getVibrator(context) ?: return
+        vibrator.cancel()
+        val timings = timingsFor(pattern)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
         } else {
             @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
+            vibrator.vibrate(timings, -1)
+        }
+    }
 
-        vibrator.cancel()
+    fun stopVibration(context: Context) {
+        getVibrator(context)?.cancel()
     }
 }

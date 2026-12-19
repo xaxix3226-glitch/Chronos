@@ -5,14 +5,17 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.Alarm
 import com.example.data.model.AlarmGroup
 import com.example.data.model.AlarmLog
 import kotlinx.coroutines.CoroutineScope
 
+// Any future change to Alarm, AlarmGroup, or AlarmLog must come with a Room Migration.
 @Database(
     entities = [Alarm::class, AlarmGroup::class, AlarmLog::class],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -25,6 +28,19 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alarms ADD COLUMN ringDurationMinutes INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE alarms ADD COLUMN missedRepeatMinutes INTEGER NOT NULL DEFAULT 10")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alarms ADD COLUMN skipUntilMillis INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope? = null): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -32,7 +48,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "chronos_clock.db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10)
+                    .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                 INSTANCE = instance
                 instance

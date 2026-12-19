@@ -92,15 +92,15 @@ class Converters {
 
     @TypeConverter
     fun fromWakeUpTheme(theme: WakeUpTheme?): String {
-        return theme?.name ?: WakeUpTheme.SOLAR_AMBER.name
+        return theme?.name ?: WakeUpTheme.INDIGO_DAWN.name
     }
 
     @TypeConverter
     fun toWakeUpTheme(name: String?): WakeUpTheme {
         return try {
-            if (name != null) WakeUpTheme.valueOf(name) else WakeUpTheme.SOLAR_AMBER
+            if (name != null) WakeUpTheme.valueOf(name) else WakeUpTheme.INDIGO_DAWN
         } catch (_: Exception) {
-            WakeUpTheme.SOLAR_AMBER
+            WakeUpTheme.INDIGO_DAWN
         }
     }
 }

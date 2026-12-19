@@ -2,6 +2,8 @@ package com.example.alarm
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -10,6 +12,8 @@ import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +27,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.sin
 
 object SoundManager {
+    private const val TAG = "SoundManager"
+    private const val SYNTH_SAMPLE_RATE = 44100
+
     val BUILT_IN_SOUNDS = listOf(
         "Cosmic Bell",
         "Morning Radiance",
@@ -38,9 +45,29 @@ object SoundManager {
         "Classic Bell"
     )
 
-    private var audioTrack: AudioTrack? = null
-    private var mediaPlayer: MediaPlayer? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private val playerLock = Any()
+
+    @Volatile
+    private var isAlarmPlaying = false
+    @Volatile
+    private var currentVolume = 1.0f
+    @Volatile
+    private var usingMediaPlayer = false
+    @Volatile
+    private var activeSoundUri: String? = null
+    @Volatile
+    private var activeBluetoothDeviceId: Int? = null
+
+    private var activeAppContext: Context? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var callbackAudioManager: AudioManager? = null
+
+    private var speakerAudioTrack: AudioTrack? = null
+    private var btAudioTrack: AudioTrack? = null
+    private var speakerMediaPlayer: MediaPlayer? = null
+    private var btMediaPlayer: MediaPlayer? = null
+    private var speakerLoudnessEnhancer: LoudnessEnhancer? = null
+    private var btLoudnessEnhancer: LoudnessEnhancer? = null
     private var playbackJob: Job? = null
 
     private var previewPlayer: MediaPlayer? = null
@@ -69,7 +96,336 @@ object SoundManager {
                 audioManager.requestAudioFocus(focusRequest)
             }
         } catch (e: Exception) {
-            Log.w("SoundManager", "Could not enforce stream volume", e)
+            Log.w(TAG, "Could not enforce stream volume", e)
+        }
+    }
+
+    private fun isBluetoothOutputDevice(device: AudioDeviceInfo): Boolean {
+        if (!device.isSink) return false
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+            else -> {
+                val isHearingAid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    device.type == AudioDeviceInfo.TYPE_HEARING_AID
+                val isBleAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                isHearingAid || isBleAudio
+            }
+        }
+    }
+
+    private fun bluetoothPriority(device: AudioDeviceInfo): Int {
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 0
+            else -> when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER -> 1
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    device.type == AudioDeviceInfo.TYPE_BLE_HEADSET -> 2
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    device.type == AudioDeviceInfo.TYPE_HEARING_AID -> 3
+                device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> 4
+                else -> 5
+            }
+        }
+    }
+
+    private fun findSpeakerDevice(audioManager: AudioManager): AudioDeviceInfo? {
+        return try {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.isSink && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to query speaker device", e)
+            null
+        }
+    }
+
+    private fun findBluetoothOutputDevice(audioManager: AudioManager): AudioDeviceInfo? {
+        return try {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .filter { isBluetoothOutputDevice(it) }
+                .minByOrNull { bluetoothPriority(it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to query Bluetooth output devices", e)
+            null
+        }
+    }
+
+    private fun createAlarmMediaPlayer(
+        context: Context,
+        soundUri: String,
+        preferredDevice: AudioDeviceInfo?,
+        volume: Float,
+        seekToPositionMs: Int = 0
+    ): Pair<MediaPlayer, LoudnessEnhancer?> {
+        val player = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
+                    .build()
+            )
+            setDataSource(context, Uri.parse(soundUri))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && preferredDevice != null) {
+                try {
+                    setPreferredDevice(preferredDevice)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not set preferred device on MediaPlayer: ${preferredDevice.type}", e)
+                }
+            }
+            isLooping = true
+            prepare()
+            if (seekToPositionMs > 0) {
+                try {
+                    seekTo(seekToPositionMs)
+                } catch (_: Exception) {}
+            }
+            setVolume(volume, volume)
+            start()
+        }
+
+        val enhancer = try {
+            LoudnessEnhancer(player.audioSessionId).apply {
+                setTargetGain(1200) // +12dB boost
+                enabled = true
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        return player to enhancer
+    }
+
+    private fun createAlarmAudioTrack(
+        bufferSize: Int,
+        preferredDevice: AudioDeviceInfo?,
+        volume: Float
+    ): AudioTrack {
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SYNTH_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        if (preferredDevice != null) {
+            try {
+                track.setPreferredDevice(preferredDevice)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not set preferred device on AudioTrack: ${preferredDevice.type}", e)
+            }
+        }
+
+        try {
+            track.setVolume(volume)
+        } catch (_: Exception) {}
+
+        track.play()
+        return track
+    }
+
+    private fun isBluetoothPlayerActive(): Boolean {
+        return synchronized(playerLock) {
+            if (usingMediaPlayer) btMediaPlayer != null else btAudioTrack != null
+        }
+    }
+
+    private fun startBluetoothPlayer(btDevice: AudioDeviceInfo) {
+        if (!isAlarmPlaying) return
+        val appContext = activeAppContext ?: return
+
+        synchronized(playerLock) {
+            if (activeBluetoothDeviceId == btDevice.id &&
+                ((usingMediaPlayer && btMediaPlayer != null) || (!usingMediaPlayer && btAudioTrack != null))
+            ) {
+                return
+            }
+        }
+
+        stopBluetoothPlayer()
+
+        if (usingMediaPlayer) {
+            val uri = activeSoundUri ?: return
+            try {
+                val syncPos = synchronized(playerLock) {
+                    try {
+                        speakerMediaPlayer?.currentPosition ?: 0
+                    } catch (_: Exception) {
+                        0
+                    }
+                }
+                val (player, enhancer) = createAlarmMediaPlayer(
+                    context = appContext,
+                    soundUri = uri,
+                    preferredDevice = btDevice,
+                    volume = currentVolume,
+                    seekToPositionMs = syncPos
+                )
+                synchronized(playerLock) {
+                    if (!isAlarmPlaying) {
+                        releaseMediaPlayer(player, enhancer)
+                        return
+                    }
+                    btMediaPlayer = player
+                    btLoudnessEnhancer = enhancer
+                    activeBluetoothDeviceId = btDevice.id
+                }
+                Log.d(TAG, "Started Bluetooth MediaPlayer on device type=${btDevice.type}, id=${btDevice.id}")
+            } catch (e: Exception) {
+                Log.w(TAG, "Bluetooth MediaPlayer failed; continuing on speaker only", e)
+            }
+        } else {
+            try {
+                val bufferSize = AudioTrack.getMinBufferSize(
+                    SYNTH_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val track = createAlarmAudioTrack(
+                    bufferSize = bufferSize,
+                    preferredDevice = btDevice,
+                    volume = currentVolume
+                )
+                synchronized(playerLock) {
+                    if (!isAlarmPlaying) {
+                        releaseAudioTrack(track)
+                        return
+                    }
+                    btAudioTrack = track
+                    activeBluetoothDeviceId = btDevice.id
+                }
+                Log.d(TAG, "Started Bluetooth AudioTrack on device type=${btDevice.type}, id=${btDevice.id}")
+            } catch (e: Exception) {
+                Log.w(TAG, "Bluetooth AudioTrack failed; continuing on speaker only", e)
+            }
+        }
+    }
+
+    private fun stopBluetoothPlayer() {
+        val mediaToRelease: MediaPlayer?
+        val enhancerToRelease: LoudnessEnhancer?
+        val trackToRelease: AudioTrack?
+
+        synchronized(playerLock) {
+            mediaToRelease = btMediaPlayer
+            enhancerToRelease = btLoudnessEnhancer
+            trackToRelease = btAudioTrack
+            btMediaPlayer = null
+            btLoudnessEnhancer = null
+            btAudioTrack = null
+            activeBluetoothDeviceId = null
+        }
+
+        releaseMediaPlayer(mediaToRelease, enhancerToRelease)
+        releaseAudioTrack(trackToRelease)
+    }
+
+    private fun releaseMediaPlayer(player: MediaPlayer?, enhancer: LoudnessEnhancer?) {
+        try {
+            enhancer?.enabled = false
+            enhancer?.release()
+        } catch (_: Exception) {}
+
+        try {
+            player?.let {
+                if (it.isPlaying) it.stop()
+                it.release()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseAudioTrack(track: AudioTrack?) {
+        try {
+            track?.let {
+                if (it.state == AudioTrack.STATE_INITIALIZED) {
+                    it.stop()
+                }
+                it.release()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun registerDeviceCallback(audioManager: AudioManager) {
+        unregisterDeviceCallback()
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (!isAlarmPlaying) return
+                val addedBt = addedDevices
+                    .filter { isBluetoothOutputDevice(it) }
+                    .minByOrNull { bluetoothPriority(it) }
+                if (addedBt != null && !isBluetoothPlayerActive()) {
+                    Log.d(TAG, "Bluetooth output connected while ringing (id=${addedBt.id})")
+                    startBluetoothPlayer(addedBt)
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                if (!isAlarmPlaying) return
+                val removedActiveId = activeBluetoothDeviceId
+                if (removedActiveId != null && removedDevices.any { it.id == removedActiveId }) {
+                    Log.d(TAG, "Active Bluetooth output disconnected while ringing (id=$removedActiveId)")
+                    stopBluetoothPlayer()
+                    val fallbackBt = findBluetoothOutputDevice(audioManager)
+                    if (fallbackBt != null) {
+                        startBluetoothPlayer(fallbackBt)
+                    }
+                }
+            }
+        }
+
+        try {
+            audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+            audioDeviceCallback = callback
+            callbackAudioManager = audioManager
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register AudioDeviceCallback", e)
+        }
+    }
+
+    private fun unregisterDeviceCallback() {
+        val manager = callbackAudioManager
+        val callback = audioDeviceCallback
+        audioDeviceCallback = null
+        callbackAudioManager = null
+        if (manager != null && callback != null) {
+            try {
+                manager.unregisterAudioDeviceCallback(callback)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun applyVolumeToActivePlayers(volume: Float) {
+        currentVolume = volume
+        _liveVolumeFlow.value = volume
+
+        synchronized(playerLock) {
+            try {
+                speakerMediaPlayer?.setVolume(volume, volume)
+            } catch (_: Exception) {}
+            try {
+                btMediaPlayer?.setVolume(volume, volume)
+            } catch (_: Exception) {}
+            try {
+                speakerAudioTrack?.setVolume(volume)
+            } catch (_: Exception) {}
+            try {
+                btAudioTrack?.setVolume(volume)
+            } catch (_: Exception) {}
         }
     }
 
@@ -86,110 +442,111 @@ object SoundManager {
     ) {
         stopAlarmSound()
 
+        val appContext = context.applicationContext
+        activeAppContext = appContext
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
         if (overrideSilentAndDnd) {
-            enforceAudibleAlarmVolume(context)
+            enforceAudibleAlarmVolume(appContext)
         }
 
-        // Custom imported audio playback
+        val initialVol = if (gradualVolume) startVolume else maxVolume
+        currentVolume = initialVol
+        _liveVolumeFlow.value = initialVol
+
+        val speakerDevice = audioManager?.let { findSpeakerDevice(it) }
+        val bluetoothDevice = audioManager?.let { findBluetoothOutputDevice(it) }
+
+        // Custom imported audio playback (speaker always plays even if Bluetooth fails)
         if (!soundUri.isNullOrBlank()) {
             try {
-                val player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
-                            .build()
-                    )
-                    setDataSource(context, Uri.parse(soundUri))
-                    isLooping = true
-                    prepare()
-                    start()
+                val (spkPlayer, spkEnhancer) = createAlarmMediaPlayer(
+                    context = appContext,
+                    soundUri = soundUri,
+                    preferredDevice = speakerDevice,
+                    volume = initialVol
+                )
+                synchronized(playerLock) {
+                    speakerMediaPlayer = spkPlayer
+                    speakerLoudnessEnhancer = spkEnhancer
+                    usingMediaPlayer = true
+                    activeSoundUri = soundUri
+                    isAlarmPlaying = true
                 }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                    try {
-                        val enhancer = LoudnessEnhancer(player.audioSessionId).apply {
-                            setTargetGain(1200) // +12dB boost
-                            enabled = true
-                        }
-                        loudnessEnhancer = enhancer
-                    } catch (_: Exception) {}
+                // Start a second MediaPlayer for Bluetooth if connected
+                if (bluetoothDevice != null) {
+                    startBluetoothPlayer(bluetoothDevice)
                 }
 
-                mediaPlayer = player
+                if (audioManager != null) {
+                    registerDeviceCallback(audioManager)
+                }
 
                 if (gradualVolume) {
-                    player.setVolume(startVolume, startVolume)
                     VolumeManagementService.startGradualEscalation(
-                        context = context,
+                        context = appContext,
                         scope = scope,
                         fadeDurationSeconds = gradualDurationSeconds,
                         startVolumeRatio = startVolume,
                         targetVolumeRatio = maxVolume
                     ) { vol ->
-                        _liveVolumeFlow.value = vol
-                        try {
-                            mediaPlayer?.setVolume(vol, vol)
-                        } catch (_: Exception) {}
+                        applyVolumeToActivePlayers(vol)
                     }
                 } else {
-                    player.setVolume(maxVolume, maxVolume)
-                    _liveVolumeFlow.value = maxVolume
+                    applyVolumeToActivePlayers(maxVolume)
                 }
                 return
             } catch (e: Exception) {
-                Log.e("SoundManager", "Error playing custom audio: $soundUri", e)
+                Log.e(TAG, "Error playing custom audio on speaker: $soundUri", e)
+                stopAlarmSound()
+                activeAppContext = appContext
+                currentVolume = initialVol
+                _liveVolumeFlow.value = initialVol
             }
         }
 
-        // Synthesized tone generation
-        val sampleRate = 44100
+        // Synthesized tone generation (speaker always plays even if Bluetooth fails)
         val bufferSize = AudioTrack.getMinBufferSize(
-            sampleRate,
+            SYNTH_SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
 
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(bufferSize)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+        val spkTrack = createAlarmAudioTrack(
+            bufferSize = bufferSize,
+            preferredDevice = speakerDevice,
+            volume = initialVol
+        )
 
-        track.play()
-        audioTrack = track
+        synchronized(playerLock) {
+            speakerAudioTrack = spkTrack
+            usingMediaPlayer = false
+            activeSoundUri = null
+            isAlarmPlaying = true
+        }
 
-        var currentVol = if (gradualVolume) startVolume else maxVolume
-        _liveVolumeFlow.value = currentVol
+        // Start a second AudioTrack for Bluetooth if connected
+        if (bluetoothDevice != null) {
+            startBluetoothPlayer(bluetoothDevice)
+        }
+
+        if (audioManager != null) {
+            registerDeviceCallback(audioManager)
+        }
 
         if (gradualVolume) {
             VolumeManagementService.startGradualEscalation(
-                context = context,
+                context = appContext,
                 scope = scope,
                 fadeDurationSeconds = gradualDurationSeconds,
                 startVolumeRatio = startVolume,
                 targetVolumeRatio = maxVolume
             ) { vol ->
-                currentVol = vol
-                _liveVolumeFlow.value = vol
-                try {
-                    track.setVolume(vol)
-                } catch (_: Exception) {}
+                applyVolumeToActivePlayers(vol)
             }
+        } else {
+            applyVolumeToActivePlayers(maxVolume)
         }
 
         val frequencies = when (soundTitle) {
@@ -211,50 +568,83 @@ object SoundManager {
             val shortBuffer = ShortArray(bufferSize / 2)
             var phase = 0.0
 
-            while (isActive) {
+            while (isActive && isAlarmPlaying) {
                 val freq = frequencies[((System.currentTimeMillis() / 400) % frequencies.size).toInt()]
-                val phaseIncrement = 2.0 * Math.PI * freq / sampleRate
+                val phaseIncrement = 2.0 * Math.PI * freq / SYNTH_SAMPLE_RATE
+                val vol = currentVolume
 
                 for (i in shortBuffer.indices) {
-                    val sample = sin(phase) * currentVol
-                    shortBuffer[i] = (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    val sample = sin(phase) * vol
+                    shortBuffer[i] = (sample * Short.MAX_VALUE)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
                     phase += phaseIncrement
                     if (phase > 2.0 * Math.PI) phase -= 2.0 * Math.PI
                 }
 
-                track.write(shortBuffer, 0, shortBuffer.size)
+                // Always write to the built-in speaker track first
+                val spk = synchronized(playerLock) { speakerAudioTrack }
+                try {
+                    spk?.write(shortBuffer, 0, shortBuffer.size)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Speaker AudioTrack write failed", e)
+                }
+
+                // Mirror to the Bluetooth track if connected; ignore failures so speaker never stops
+                val bt = synchronized(playerLock) { btAudioTrack }
+                if (bt != null) {
+                    try {
+                        bt.write(shortBuffer, 0, shortBuffer.size)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Bluetooth AudioTrack write failed; stopping BT track", e)
+                        stopBluetoothPlayer()
+                    }
+                }
             }
         }
     }
 
     fun stopAlarmSound() {
+        isAlarmPlaying = false
+        unregisterDeviceCallback()
+
         playbackJob?.cancel()
         playbackJob = null
         VolumeManagementService.stop()
 
-        try {
-            loudnessEnhancer?.enabled = false
-            loudnessEnhancer?.release()
-        } catch (_: Exception) {}
-        loudnessEnhancer = null
+        val spkMedia: MediaPlayer?
+        val spkEnhancer: LoudnessEnhancer?
+        val btMedia: MediaPlayer?
+        val btEnhancer: LoudnessEnhancer?
+        val spkTrack: AudioTrack?
+        val btTrack: AudioTrack?
 
-        try {
-            audioTrack?.let {
-                if (it.state == AudioTrack.STATE_INITIALIZED) {
-                    it.stop()
-                    it.release()
-                }
-            }
-        } catch (_: Exception) {}
-        audioTrack = null
+        synchronized(playerLock) {
+            spkMedia = speakerMediaPlayer
+            spkEnhancer = speakerLoudnessEnhancer
+            btMedia = btMediaPlayer
+            btEnhancer = btLoudnessEnhancer
+            spkTrack = speakerAudioTrack
+            btTrack = btAudioTrack
 
-        try {
-            mediaPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-        } catch (_: Exception) {}
-        mediaPlayer = null
+            speakerMediaPlayer = null
+            speakerLoudnessEnhancer = null
+            btMediaPlayer = null
+            btLoudnessEnhancer = null
+            speakerAudioTrack = null
+            btAudioTrack = null
+            activeBluetoothDeviceId = null
+            activeSoundUri = null
+            usingMediaPlayer = false
+        }
+
+        releaseMediaPlayer(spkMedia, spkEnhancer)
+        releaseMediaPlayer(btMedia, btEnhancer)
+        releaseAudioTrack(spkTrack)
+        releaseAudioTrack(btTrack)
+
+        activeAppContext = null
         _liveVolumeFlow.value = 0f
     }
 

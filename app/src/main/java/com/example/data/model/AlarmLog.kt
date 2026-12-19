@@ -9,7 +9,8 @@ enum class AlarmEventType(val displayName: String, val iconName: String) {
     SNOOZED("Snoozed", "SNOOZE"),
     AUTO_SNOOZED("Auto-Snoozed", "REPEAT"),
     BATTERY_WARNING("Low Battery Alarm Guard", "BATTERY"),
-    CHALLENGE_COMPLETED("Challenge Completed", "BRAIN")
+    CHALLENGE_COMPLETED("Challenge Completed", "BRAIN"),
+    MISSED("Missed", "MISSED")
 }
 
 @Entity(tableName = "alarm_logs")

@@ -19,6 +19,9 @@ class AlarmReceiver : BroadcastReceiver() {
                     putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
                     putExtra(AlarmScheduler.EXTRA_IS_SUNRISE, intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_SUNRISE, false))
                     putExtra(AlarmScheduler.EXTRA_TARGET_MILLIS, intent.getLongExtra(AlarmScheduler.EXTRA_TARGET_MILLIS, 0L))
+                    putExtra(AlarmScheduler.EXTRA_MISSED_REPEAT_COUNT, intent.getIntExtra(AlarmScheduler.EXTRA_MISSED_REPEAT_COUNT, 0))
+                    putExtra(AlarmScheduler.EXTRA_IS_WAKE_CHECK, intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_WAKE_CHECK, false))
+                    putExtra(AlarmScheduler.EXTRA_WAKE_CHECK_COUNT, intent.getIntExtra(AlarmScheduler.EXTRA_WAKE_CHECK_COUNT, 0))
                 }
                 ContextCompat.startForegroundService(context, serviceIntent)
             }

@@ -21,20 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,7 +54,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.WorldCity
 import com.example.ui.ChronosViewModel
 import com.example.ui.ClockFaceMode
 import com.example.ui.theme.AmberGlow
@@ -87,10 +80,8 @@ import kotlin.math.sin
 fun ClockScreen(viewModel: ChronosViewModel) {
     val use24Hour by viewModel.use24HourFormat.collectAsState()
     val clockFaceMode by viewModel.clockFaceMode.collectAsState()
-    val worldCities by viewModel.worldCities.collectAsState()
 
     var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var searchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -109,14 +100,6 @@ fun ClockScreen(viewModel: ChronosViewModel) {
     val second = calendar.get(Calendar.SECOND)
 
     val localDateFormat = remember { SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault()) }
-
-    val filteredCities = remember(worldCities, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        val list = if (q.isEmpty()) worldCities else worldCities.filter {
-            it.name.lowercase().contains(q) || it.country.lowercase().contains(q)
-        }
-        list.sortedByDescending { it.isPinned }
-    }
 
     Scaffold(
         containerColor = DeepBlack,
@@ -267,65 +250,6 @@ fun ClockScreen(viewModel: ChronosViewModel) {
                         }
                     }
                 }
-            }
-
-            // World Cities Section Header
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Public, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "World Clock",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                    }
-
-                    Text(
-                        text = "${filteredCities.size} cities",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                }
-            }
-
-            // Search Bar for Cities
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search international cities...") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("clock_search_cities"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AmberPrimary,
-                        unfocusedBorderColor = CharcoalBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedContainerColor = Charcoal,
-                        unfocusedContainerColor = Charcoal
-                    )
-                )
-            }
-
-            // World City Cards
-            items(filteredCities, key = { it.id }) { city ->
-                WorldCityRow(
-                    city = city,
-                    currentTimeMillis = currentTimeMillis,
-                    localTz = localTz,
-                    use24Hour = use24Hour,
-                    onTogglePin = { viewModel.togglePinWorldCity(city.id) }
-                )
             }
 
             item {
@@ -490,92 +414,5 @@ fun AnalogClockView(
             radius = 2.5f,
             center = center
         )
-    }
-}
-
-@Composable
-fun WorldCityRow(
-    city: WorldCity,
-    currentTimeMillis: Long,
-    localTz: TimeZone,
-    use24Hour: Boolean,
-    onTogglePin: () -> Unit
-) {
-    val cityTz = remember(city.timeZoneId) { TimeZone.getTimeZone(city.timeZoneId) }
-    val timeFormat = remember(city.timeZoneId, use24Hour) {
-        val pattern = if (use24Hour) "HH:mm" else "h:mm a"
-        SimpleDateFormat(pattern, Locale.getDefault()).apply {
-            timeZone = cityTz
-        }
-    }
-
-    val offsetHours = remember(city.timeZoneId, currentTimeMillis) {
-        val diffMillis = cityTz.getOffset(currentTimeMillis) - localTz.getOffset(currentTimeMillis)
-        diffMillis / (1000 * 60 * 60)
-    }
-
-    val offsetText = when {
-        offsetHours == 0 -> "Same time"
-        offsetHours > 0 -> "+${offsetHours} hrs"
-        else -> "${offsetHours} hrs"
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Charcoal),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (city.isPinned) AmberPrimary.copy(alpha = 0.5f) else CharcoalBorder
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = city.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "• $offsetText",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberPrimary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Text(
-                    text = city.country,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = timeFormat.format(Date(currentTimeMillis)),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-
-                IconButton(onClick = onTogglePin) {
-                    Icon(
-                        imageVector = if (city.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (city.isPinned) "Unpin" else "Pin",
-                        tint = if (city.isPinned) AmberPrimary else TextDisabled,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
     }
 }

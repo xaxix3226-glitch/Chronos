@@ -166,4 +166,36 @@ object CustomToneManager {
             Log.e("CustomToneManager", "Error removing tone", e)
         }
     }
+
+    fun renameCustomTone(context: Context, uriString: String, newTitle: String): CustomTone? {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val list = getSavedCustomTones(context).toMutableList()
+            val index = list.indexOfFirst { it.uriString == uriString }
+            if (index == -1) return null
+
+            val updated = list[index].copy(title = trimmed)
+            list[index] = updated
+
+            val jsonArray = JSONArray()
+            list.forEach { tone ->
+                val obj = JSONObject().apply {
+                    put("title", tone.title)
+                    put("uriString", tone.uriString)
+                    put("fileName", tone.fileName)
+                }
+                jsonArray.put(obj)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SAVED_TONES, jsonArray.toString())
+                .apply()
+
+            updated
+        } catch (e: Exception) {
+            Log.e("CustomToneManager", "Error renaming tone", e)
+            null
+        }
+    }
 }

@@ -24,6 +24,13 @@ class ChronosApp : Application() {
         applicationScope.launch(Dispatchers.IO) {
             try {
                 repository.checkAndResetExpiredGroupSnoozes()
+                com.example.alarm.GroupResetReceiver.scheduleMidnightWidgetRefresh(this@ChronosApp)
+                val prefs = getSharedPreferences(com.example.alarm.NudgeReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                if (prefs.getBoolean(com.example.alarm.NudgeReceiver.KEY_NUDGE_ENABLED, false)) {
+                    val h = prefs.getInt(com.example.alarm.NudgeReceiver.KEY_NUDGE_HOUR, com.example.alarm.NudgeReceiver.DEFAULT_HOUR)
+                    val m = prefs.getInt(com.example.alarm.NudgeReceiver.KEY_NUDGE_MINUTE, com.example.alarm.NudgeReceiver.DEFAULT_MINUTE)
+                    com.example.alarm.NudgeReceiver.scheduleDailyNudge(this@ChronosApp, h, m)
+                }
             } catch (_: Exception) {}
         }
     }

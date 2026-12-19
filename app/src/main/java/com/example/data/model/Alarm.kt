@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.util.Calendar
@@ -40,6 +41,7 @@ enum class WakeUpTheme(
     val secondaryColorHex: Long,
     val glowColorHex: Long
 ) {
+    INDIGO_DAWN("Indigo Dawn", "Midnight indigo dawn glow", 0xFF8B8CFF, 0xFF6C6CE6, 0x4D8B8CFF),
     SOLAR_AMBER("Solar Amber", "Warm golden dawn glow", 0xFFFFB300, 0xFFFF8F00, 0x4DFFB300),
     CYAN_AURORA("Cyan Aurora", "Cyber neon futuristic radiance", 0xFF00E5FF, 0xFF00B0FF, 0x4D00E5FF),
     NEO_VIOLET("Neo Violet", "Deep celestial twilight", 0xFFB388FF, 0xFF7C4DFF, 0x4DB388FF),
@@ -75,7 +77,13 @@ data class Alarm(
     val specificDateMillis: Long? = null,
     val sunriseEnabled: Boolean = false,
     val sunriseDurationMinutes: Int = 10,
-    val wakeUpTheme: WakeUpTheme = WakeUpTheme.SOLAR_AMBER,
+    val wakeUpTheme: WakeUpTheme = WakeUpTheme.INDIGO_DAWN,
+    @ColumnInfo(defaultValue = "3")
+    val ringDurationMinutes: Int = 3,
+    @ColumnInfo(defaultValue = "10")
+    val missedRepeatMinutes: Int = 10,
+    @ColumnInfo(defaultValue = "0")
+    val skipUntilMillis: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun getFormattedTime(use24Hour: Boolean = false): String {

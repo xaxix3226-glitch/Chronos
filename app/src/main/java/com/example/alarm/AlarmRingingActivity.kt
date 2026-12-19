@@ -8,50 +8,43 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.AlarmOn
-import androidx.compose.material.icons.filled.Backspace
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Snooze
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -62,44 +55,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppearanceMode
 import com.example.data.model.Alarm
 import com.example.data.model.AlarmMode
 import com.example.data.model.ChallengeDifficulty
 import com.example.data.model.ChallengeType
 import com.example.data.model.WakeUpTheme
 import com.example.ui.components.SwipeWakeSlider
-import com.example.ui.theme.AmberGlow
-import com.example.ui.theme.AmberMuted
-import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal
-import com.example.ui.theme.CharcoalBorder
-import com.example.ui.theme.CharcoalLight
 import com.example.ui.theme.ChronosTheme
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.SuccessGreen
-import com.example.ui.theme.TextDisabled
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.softGlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.random.Random
 
 class AlarmRingingActivity : ComponentActivity() {
+    private var wakeCheckState by mutableStateOf(false)
+
     private fun setScreenBrightness(brightness: Float) {
         try {
             val lp = window.attributes
             lp.screenBrightness = brightness.coerceIn(0.01f, 1.0f)
             window.attributes = lp
         } catch (_: Exception) {}
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        wakeCheckState = AlarmService.isCurrentRingWakeCheck ||
+            intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_WAKE_CHECK, false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,14 +112,29 @@ class AlarmRingingActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
 
+        wakeCheckState = AlarmService.isCurrentRingWakeCheck ||
+            intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_WAKE_CHECK, false)
+
         setContent {
-            ChronosTheme {
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("chronos_user_prefs", Context.MODE_PRIVATE) }
+            val appearanceMode = remember {
+                val saved = prefs.getString("key_appearance_mode", AppearanceMode.SYSTEM.name)
+                AppearanceMode.values().firstOrNull { it.name == saved } ?: AppearanceMode.SYSTEM
+            }
+            val darkTheme = when (appearanceMode) {
+                AppearanceMode.SYSTEM -> isSystemInDarkTheme()
+                AppearanceMode.DARK -> true
+                AppearanceMode.LIGHT -> false
+            }
+
+            ChronosTheme(darkTheme = darkTheme) {
                 val alarm = AlarmService.currentRingingAlarm ?: Alarm(
                     id = 1L,
                     name = "Alarm",
@@ -132,6 +144,7 @@ class AlarmRingingActivity : ComponentActivity() {
 
                 AlarmRingingScreen(
                     alarm = alarm,
+                    isWakeCheck = wakeCheckState,
                     onBrightnessChange = { brightness ->
                         setScreenBrightness(brightness)
                     },
@@ -170,28 +183,88 @@ class AlarmRingingActivity : ComponentActivity() {
 @Composable
 fun AlarmRingingScreen(
     alarm: Alarm,
+    isWakeCheck: Boolean = false,
     onBrightnessChange: (Float) -> Unit = {},
     onSnooze: () -> Unit,
     onCustomSnooze: (Int) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    if (isWakeCheck) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text(
+                    text = "Are you up?",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("wake_check_title")
+                )
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(32.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .testTag("btn_im_up")
+                ) {
+                    Text(
+                        text = "I'm up",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        return
+    }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("chronos_user_prefs", Context.MODE_PRIVATE) }
+    val use24Hour = remember { prefs.getBoolean("key_use_24_hour", false) }
+
     var isChallengeActive by remember { mutableStateOf(false) }
     var challengeCompleted by remember { mutableStateOf(false) }
-    var showCustomSnoozeDialog by remember { mutableStateOf(false) }
+    var pendingSnoozeMinutes by remember { mutableStateOf<Int?>(null) }
 
-    val volumePct by VolumeManagementService.volumePercentage.collectAsState()
-    val volumeStatus by VolumeManagementService.statusText.collectAsState()
-    val isSurge by VolumeManagementService.isSurgePhase.collectAsState()
+    val isGuaranteed = alarm.alarmMode == AlarmMode.GUARANTEED
+    val requiresChallengeForDismiss = alarm.alarmMode == AlarmMode.CHALLENGE_DISMISSAL &&
+        alarm.challengeType != ChallengeType.NONE && !challengeCompleted
+    val requiresChallengeForSnooze = alarm.alarmMode == AlarmMode.CHALLENGE_SNOOZE &&
+        alarm.challengeType != ChallengeType.NONE
 
-    val requiresChallengeForDismiss = (alarm.alarmMode == AlarmMode.CHALLENGE_DISMISSAL || alarm.alarmMode == AlarmMode.CHALLENGE_SNOOZE) &&
-            alarm.challengeType != ChallengeType.NONE && !challengeCompleted
-
-    val canSnooze = alarm.alarmMode != AlarmMode.GUARANTEED
+    val canSnooze = !isGuaranteed
     val isSunrise = alarm.sunriseEnabled || alarm.alarmMode == AlarmMode.SUNRISE
 
-    var sunriseBrightness by remember { mutableStateOf(if (isSunrise) 0.05f else 1.0f) }
+    // Map legacy SOLAR_AMBER saved alarms to INDIGO_DAWN so nothing orange appears unexpectedly
+    val initialTheme = remember(alarm.wakeUpTheme) {
+        if (alarm.wakeUpTheme == WakeUpTheme.SOLAR_AMBER) WakeUpTheme.INDIGO_DAWN else alarm.wakeUpTheme
+    }
+    val accentColor = if (initialTheme == WakeUpTheme.INDIGO_DAWN) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        Color(initialTheme.primaryColorHex)
+    }
 
-    // Slowly increase screen brightness before/during alarm
+    // Slowly increase screen brightness for Sunrise mode
     LaunchedEffect(isSunrise) {
         if (isSunrise) {
             val durationSecs = (alarm.sunriseDurationMinutes * 60).coerceIn(30, 1800)
@@ -200,7 +273,6 @@ fun AlarmRingingScreen(
                 val elapsedSecs = (System.currentTimeMillis() - startTime) / 1000f
                 val progress = (elapsedSecs / durationSecs).coerceIn(0f, 1f)
                 val newBrightness = 0.05f + (0.95f * progress)
-                sunriseBrightness = newBrightness
                 onBrightnessChange(newBrightness)
                 if (progress >= 1f) break
                 delay(1000)
@@ -210,788 +282,1169 @@ fun AlarmRingingScreen(
         }
     }
 
-    var currentTheme by remember { mutableStateOf(alarm.wakeUpTheme) }
-    val themePrimary = Color(currentTheme.primaryColorHex)
-    val themeSecondary = Color(currentTheme.secondaryColorHex)
-    val themeGlow = Color(currentTheme.glowColorHex)
+    // Slow 4-second breathing pulse for soft glow behind time (only glow #1 of 3 in app)
+    val glowTransition = rememberInfiniteTransition(label = "ringing_glow")
+    val glowAlpha by glowTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ringing_glow_alpha"
+    )
+
+    val dayOfWeek = remember {
+        SimpleDateFormat("EEEE", Locale.getDefault()).format(Date())
+    }
+    val timeDigits = remember(alarm.hour, alarm.minute, use24Hour) {
+        if (use24Hour) {
+            String.format("%02d:%02d", alarm.hour, alarm.minute)
+        } else {
+            val displayHour = when {
+                alarm.hour == 0 -> 12
+                alarm.hour > 12 -> alarm.hour - 12
+                else -> alarm.hour
+            }
+            String.format("%d:%02d", displayHour, alarm.minute)
+        }
+    }
+    val amPmLabel = remember(alarm.hour, use24Hour) {
+        if (use24Hour) "" else if (alarm.hour < 12) "AM" else "PM"
+    }
+
+    val isSnoozeChallengeActive = requiresChallengeForSnooze && isChallengeActive && pendingSnoozeMinutes != null
+    val showingChallenge = isSnoozeChallengeActive || (requiresChallengeForDismiss && isChallengeActive)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = DeepBlack
+        color = MaterialTheme.colorScheme.background
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Dynamic Ambient Background based on WakeUpTheme & Sunrise
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        if (isSunrise) {
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isSunrise && !showingChallenge) {
+                        Modifier.background(
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0xFF331400),
-                                    Color(0xFF6B2600),
-                                    Color(0xFFFF6D00).copy(alpha = 0.35f),
-                                    Color(0xFF0D0E12)
+                                    Color(0xFF281A38),
+                                    MaterialTheme.colorScheme.background,
+                                    MaterialTheme.colorScheme.background
                                 )
                             )
-                        } else {
-                            androidx.compose.ui.graphics.Brush.radialGradient(
-                                colors = listOf(
-                                    themeGlow.copy(alpha = 0.40f),
-                                    Color(0xFF0B0D13),
-                                    DeepBlack
-                                )
-                            )
-                        }
-                    )
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-            // Top Section: Theme customization switcher + Info
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Customization Row: Live Theme Selector & Custom Snooze Pill
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = themeGlow.copy(alpha = 0.25f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, themePrimary.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .clickable {
-                                val all = WakeUpTheme.values()
-                                val nextIdx = (all.indexOf(currentTheme) + 1) % all.size
-                                currentTheme = all[nextIdx]
-                            }
-                            .testTag("theme_switcher_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Palette, contentDescription = null, tint = themePrimary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(currentTheme.displayName, color = themePrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    if (canSnooze) {
-                        OutlinedButton(
-                            onClick = { showCustomSnoozeDialog = true },
-                            shape = RoundedCornerShape(20.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f)),
-                            modifier = Modifier.testTag("btn_custom_snooze_top")
-                        ) {
-                            Text("Time Away ⏱️", color = CyanAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .clip(CircleShape)
-                        .background(if (isSurge) Color(0x33FFB300) else themeGlow.copy(alpha = 0.2f))
-                        .border(2.dp, if (isSurge) AmberPrimary else themePrimary, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Alarm,
-                        contentDescription = null,
-                        tint = themePrimary,
-                        modifier = Modifier.size(42.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = alarm.name.ifBlank { "Morning Alarm" },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = alarm.getFormattedTime(),
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 58.sp, fontWeight = FontWeight.Light),
-                    color = themePrimary
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Volume Progress Badge
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSurge) Color(0x33FFB300) else Charcoal,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isSurge) AmberPrimary else CharcoalBorder)
-                ) {
-                    Text(
-                        text = "🔊 $volumeStatus",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isSurge) AmberGlow else TextSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-
-                // Gentle Sunrise Screen Brightness Badge
-                if (isSunrise) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0x33FF9800),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF9800))
-                    ) {
-                        Text(
-                            text = "🌅 Sunrise Brightness: ${(sunriseBrightness * 100).toInt()}%",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFE082),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
+                    } else {
+                        Modifier
                     }
-                }
-            }
-
-            // Middle Section: Interactive Challenge or Alarm Badges
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (requiresChallengeForDismiss && isChallengeActive) {
-                    when (alarm.challengeType) {
-                        ChallengeType.MATH -> {
-                            MathChallengeView(
-                                difficulty = alarm.challengeDifficulty,
-                                totalProblems = alarm.mathProblemCount.coerceAtLeast(1),
-                                onAllSolved = {
-                                    challengeCompleted = true
-                                    isChallengeActive = false
-                                }
-                            )
-                        }
-                        ChallengeType.MEMORY -> {
-                            MemoryChallengeView(
-                                difficulty = alarm.challengeDifficulty,
-                                onSolved = {
-                                    challengeCompleted = true
-                                    isChallengeActive = false
-                                }
-                            )
-                        }
-                        ChallengeType.PATTERN -> {
-                            PatternChallengeView(
-                                difficulty = alarm.challengeDifficulty,
-                                onSolved = {
-                                    challengeCompleted = true
-                                    isChallengeActive = false
-                                }
-                            )
-                        }
-                        ChallengeType.NONE -> {
-                            isChallengeActive = false
-                        }
-                    }
-                } else if (requiresChallengeForDismiss) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Charcoal),
-                        shape = RoundedCornerShape(20.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.5f))
+                )
+        ) {
+            if (showingChallenge) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Psychology,
-                                contentDescription = null,
-                                tint = AmberPrimary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "${alarm.challengeType.displayName} Required",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Complete the cognitive challenge to silence this alarm and wake up your mind.",
-                                fontSize = 12.sp,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(
-                                onClick = { isChallengeActive = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary, contentColor = DeepBlack),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.testTag("btn_start_ringing_challenge")
-                            ) {
-                                Text("Start Challenge to Dismiss", fontWeight = FontWeight.Bold)
+                        when (alarm.challengeType) {
+                            ChallengeType.MATH -> {
+                                MathChallengeView(
+                                    difficulty = alarm.challengeDifficulty,
+                                    totalProblems = alarm.mathProblemCount.coerceAtLeast(1),
+                                    accentColor = accentColor,
+                                    onAllSolved = {
+                                        if (isSnoozeChallengeActive) {
+                                            val mins = pendingSnoozeMinutes ?: alarm.autoSnoozeIntervalMinutes
+                                            pendingSnoozeMinutes = null
+                                            isChallengeActive = false
+                                            onCustomSnooze(mins)
+                                        } else {
+                                            challengeCompleted = true
+                                            isChallengeActive = false
+                                        }
+                                    }
+                                )
+                            }
+                            ChallengeType.MEMORY -> {
+                                MemoryChallengeView(
+                                    difficulty = alarm.challengeDifficulty,
+                                    accentColor = accentColor,
+                                    onSolved = {
+                                        if (isSnoozeChallengeActive) {
+                                            val mins = pendingSnoozeMinutes ?: alarm.autoSnoozeIntervalMinutes
+                                            pendingSnoozeMinutes = null
+                                            isChallengeActive = false
+                                            onCustomSnooze(mins)
+                                        } else {
+                                            challengeCompleted = true
+                                            isChallengeActive = false
+                                        }
+                                    }
+                                )
+                            }
+                            ChallengeType.PATTERN -> {
+                                PatternChallengeView(
+                                    difficulty = alarm.challengeDifficulty,
+                                    accentColor = accentColor,
+                                    onSolved = {
+                                        if (isSnoozeChallengeActive) {
+                                            val mins = pendingSnoozeMinutes ?: alarm.autoSnoozeIntervalMinutes
+                                            pendingSnoozeMinutes = null
+                                            isChallengeActive = false
+                                            onCustomSnooze(mins)
+                                        } else {
+                                            challengeCompleted = true
+                                            isChallengeActive = false
+                                        }
+                                    }
+                                )
+                            }
+                            ChallengeType.NONE -> {
+                                isChallengeActive = false
                             }
                         }
                     }
-                } else {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Charcoal),
-                        shape = RoundedCornerShape(20.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = if (challengeCompleted) "✓ Challenge Solved!" else "Time to Rise",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (challengeCompleted) SuccessGreen else TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Ringing sound: ${alarm.soundTitle}",
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
 
-            // Bottom Action Area: Modern Swipe Wake Slider or Challenge Start
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (requiresChallengeForDismiss && !challengeCompleted) {
-                    if (!isChallengeActive) {
+                    if (isSnoozeChallengeActive) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (canSnooze) {
-                                OutlinedButton(
-                                    onClick = onSnooze,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(52.dp)
-                                        .testTag("btn_snooze_alarm"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder)
-                                ) {
-                                    Icon(Icons.Default.Snooze, contentDescription = null, tint = TextPrimary)
-                                    Spacer(modifier = Modifier.width(6.dp))
+                            TextButton(
+                                onClick = {
+                                    pendingSnoozeMinutes = null
+                                    isChallengeActive = false
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("btn_cancel_snooze_challenge")
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 15.sp
+                                )
+                            }
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("btn_dismiss_free")
+                            ) {
+                                Text(
+                                    text = "Stop alarm",
+                                    color = accentColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Minimalist ringing layout matching reference PDF pages 1 & 2
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Center block: day of week, big time with pulsing softGlow, AM/PM, label
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = dayOfWeek,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .softGlow(
+                                    color = accentColor,
+                                    radius = 195.dp,
+                                    alpha = glowAlpha
+                                )
+                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = timeDigits,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 80.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    letterSpacing = (-2).sp
+                                )
+                                if (amPmLabel.isNotEmpty()) {
                                     Text(
-                                        text = "Snooze (${alarm.autoSnoozeIntervalMinutes}m)",
-                                        color = TextPrimary,
+                                        text = amPmLabel,
+                                        fontSize = 20.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
+                                        color = accentColor,
+                                        letterSpacing = 1.sp
                                     )
                                 }
                             }
+                        }
 
-                            Button(
-                                onClick = { isChallengeActive = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .testTag("btn_start_ringing_challenge"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = themePrimary,
-                                    contentColor = DeepBlack
-                                ),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Start Challenge to Dismiss", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        val labelText = alarm.name.trim()
+                        if (labelText.isNotEmpty() && labelText != "Alarm") {
+                            Text(
+                                text = labelText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        if (requiresChallengeForDismiss) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val hintText = when (alarm.challengeType) {
+                                ChallengeType.MATH -> {
+                                    val count = alarm.mathProblemCount.coerceAtLeast(1)
+                                    if (count == 1) "Solve 1 problem to stop" else "Solve $count problems to stop"
+                                }
+                                ChallengeType.MEMORY -> "Repeat the pattern to stop"
+                                ChallengeType.PATTERN -> "Complete the rounds to stop"
+                                ChallengeType.NONE -> ""
+                            }
+                            if (hintText.isNotEmpty()) {
+                                Text(
+                                    text = hintText,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
-                } else {
-                    // Modern Bidirectional Swipe Wake Slider (Swipe Right: Dismiss, Swipe Left: Snooze)
-                    SwipeWakeSlider(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        canSnooze = canSnooze,
-                        snoozeMinutes = alarm.autoSnoozeIntervalMinutes,
-                        onSnooze = onSnooze,
-                        onDismiss = onDismiss
-                    )
+
+                    // Bottom controls: single slider OR Solve to stop button + quiet Snooze line
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (requiresChallengeForDismiss) {
+                            Button(
+                                onClick = { isChallengeActive = true },
+                                shape = RoundedCornerShape(32.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accentColor,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(60.dp)
+                                    .testTag("btn_start_ringing_challenge")
+                            ) {
+                                Text(
+                                    text = "Solve to stop",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            SwipeWakeSlider(
+                                modifier = Modifier.fillMaxWidth(),
+                                canSnooze = canSnooze,
+                                snoozeMinutes = alarm.autoSnoozeIntervalMinutes,
+                                accentColor = accentColor,
+                                onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                                onDismiss = onDismiss
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        if (canSnooze) {
+                            TextButton(
+                                onClick = {
+                                    if (requiresChallengeForSnooze) {
+                                        pendingSnoozeMinutes = alarm.autoSnoozeIntervalMinutes
+                                        isChallengeActive = true
+                                    } else {
+                                        onSnooze()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("btn_snooze_alarm")
+                            ) {
+                                Text(
+                                    text = "Snooze ${alarm.autoSnoozeIntervalMinutes} min",
+                                    color = accentColor,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(48.dp))
+                        }
+                    }
                 }
             }
         }
+    }
+}
 
-        // Custom Snooze Time Away Dialog (Flexible custom minutes, no presets)
-        if (showCustomSnoozeDialog) {
-            CustomSnoozeTimeAwayDialog(
-                defaultMinutes = alarm.autoSnoozeIntervalMinutes,
-                onDismiss = { showCustomSnoozeDialog = false },
-                onConfirmSnooze = { customMinutes ->
-                    showCustomSnoozeDialog = false
-                    onCustomSnooze(customMinutes)
+// ==========================================
+// 1. MATH CHALLENGE VIEW (Page 2 right)
+// ==========================================
+private enum class MathTemplate {
+    MUL_ADD,
+    ADD_MUL,
+    MUL_SUB_MUL,
+    MISSING_NUMBER,
+    PERCENTAGE,
+    NUMBER_SERIES
+}
+
+private enum class MathProblemTier(val label: String) {
+    EASY("Easy"),
+    MEDIUM("Medium"),
+    HARD("Hard")
+}
+
+private data class MathProblem(
+    val prompt: String,
+    val answer: Int,
+    val template: MathTemplate,
+    val tier: MathProblemTier
+)
+
+private fun tierForProblemIndex(problemIndex: Int, totalProblems: Int): MathProblemTier {
+    return when {
+        problemIndex <= 1 -> MathProblemTier.EASY
+        totalProblems >= 2 && problemIndex >= totalProblems -> MathProblemTier.HARD
+        else -> MathProblemTier.MEDIUM
+    }
+}
+
+private fun generateMathProblem(
+    baseDifficulty: ChallengeDifficulty,
+    tier: MathProblemTier,
+    previousTemplate: MathTemplate?
+): MathProblem {
+    val candidates = MathTemplate.values().filter { it != previousTemplate }
+    val template = candidates.random()
+
+    val baseShift = when (baseDifficulty) {
+        ChallengeDifficulty.EASY -> 0
+        ChallengeDifficulty.MEDIUM -> 1
+        ChallengeDifficulty.HARD -> 2
+    }
+    val tierShift = when (tier) {
+        MathProblemTier.EASY -> 0
+        MathProblemTier.MEDIUM -> 1
+        MathProblemTier.HARD -> 2
+    }
+    val scale = (baseShift + tierShift).coerceIn(0, 4)
+
+    return when (template) {
+        MathTemplate.MUL_ADD -> {
+            val (aRange, bRange, cRange) = when (scale) {
+                0 -> Triple(2..9, 2..9, 3..25)
+                1 -> Triple(3..12, 4..12, 10..60)
+                2 -> Triple(6..15, 6..15, 25..140)
+                3 -> Triple(8..22, 7..19, 40..250)
+                else -> Triple(12..30, 11..25, 120..500)
+            }
+            val a = Random.nextInt(aRange.first, aRange.last + 1)
+            val b = Random.nextInt(bRange.first, bRange.last + 1)
+            val c = Random.nextInt(cRange.first, cRange.last + 1)
+            MathProblem(
+                prompt = "$a × $b + $c",
+                answer = a * b + c,
+                template = template,
+                tier = tier
+            )
+        }
+
+        MathTemplate.ADD_MUL -> {
+            val (aRange, bRange, cRange) = when (scale) {
+                0 -> Triple(2..9, 2..9, 2..6)
+                1 -> Triple(4..18, 4..15, 3..9)
+                2 -> Triple(12..45, 8..35, 4..12)
+                3 -> Triple(25..85, 15..65, 5..14)
+                else -> Triple(40..150, 30..120, 7..18)
+            }
+            val a = Random.nextInt(aRange.first, aRange.last + 1)
+            val b = Random.nextInt(bRange.first, bRange.last + 1)
+            val c = Random.nextInt(cRange.first, cRange.last + 1)
+            MathProblem(
+                prompt = "($a + $b) × $c",
+                answer = (a + b) * c,
+                template = template,
+                tier = tier
+            )
+        }
+
+        MathTemplate.MUL_SUB_MUL -> {
+            val (hiRange, loRange) = when (scale) {
+                0 -> Pair(4..9, 2..6)
+                1 -> Pair(6..12, 3..9)
+                2 -> Pair(8..16, 4..12)
+                3 -> Pair(11..22, 5..15)
+                else -> Pair(15..30, 7..20)
+            }
+            var a = Random.nextInt(hiRange.first, hiRange.last + 1)
+            var b = Random.nextInt(hiRange.first, hiRange.last + 1)
+            var c = Random.nextInt(loRange.first, loRange.last + 1)
+            var d = Random.nextInt(loRange.first, loRange.last + 1)
+            if (a * b <= c * d) {
+                val tmpA = a
+                val tmpB = b
+                a = c + 2
+                b = d + 2
+                c = tmpA.coerceAtMost(a - 1).coerceAtLeast(2)
+                d = tmpB.coerceAtMost(b - 1).coerceAtLeast(2)
+            }
+            MathProblem(
+                prompt = "($a × $b) − ($c × $d)",
+                answer = a * b - c * d,
+                template = template,
+                tier = tier
+            )
+        }
+
+        MathTemplate.MISSING_NUMBER -> {
+            val (aRange, ansRange) = when (scale) {
+                0 -> Pair(8..45, 6..45)
+                1 -> Pair(15..85, 15..95)
+                2 -> Pair(40..250, 35..250)
+                3 -> Pair(120..480, 90..480)
+                else -> Pair(250..850, 200..950)
+            }
+            val a = Random.nextInt(aRange.first, aRange.last + 1)
+            val answer = Random.nextInt(ansRange.first, ansRange.last + 1)
+            val total = answer + a
+            MathProblem(
+                prompt = "? + $a = $total",
+                answer = answer,
+                template = template,
+                tier = tier
+            )
+        }
+
+        MathTemplate.PERCENTAGE -> {
+            val (pct, base) = when (scale) {
+                0 -> {
+                    val p = listOf(10, 20, 25, 50).random()
+                    val b = 20 * Random.nextInt(1, 5)
+                    p to b
                 }
+                1 -> {
+                    val p = listOf(10, 15, 20, 25, 50).random()
+                    val b = 20 * Random.nextInt(2, 6)
+                    p to b
+                }
+                2 -> {
+                    val p = listOf(10, 15, 20, 25, 30, 40, 75).random()
+                    val b = 20 * Random.nextInt(4, 16)
+                    p to b
+                }
+                3 -> {
+                    if (Random.nextBoolean()) {
+                        val p = listOf(15, 25, 35, 45, 60, 75).random()
+                        val b = 20 * Random.nextInt(10, 35)
+                        p to b
+                    } else {
+                        val p = listOf(12, 18, 22, 24, 32, 45).random()
+                        val b = 100 * Random.nextInt(2, 9)
+                        p to b
+                    }
+                }
+                else -> {
+                    val p = listOf(12, 14, 16, 18, 22, 24, 35, 45, 55, 65, 75, 85).random()
+                    val b = 100 * Random.nextInt(3, 15)
+                    p to b
+                }
+            }
+            MathProblem(
+                prompt = "$pct% of $base",
+                answer = (pct * base) / 100,
+                template = template,
+                tier = tier
+            )
+        }
+
+        MathTemplate.NUMBER_SERIES -> {
+            val patternChoice = when (scale) {
+                0 -> Random.nextInt(0, 2)
+                1 -> Random.nextInt(0, 3)
+                else -> Random.nextInt(1, 4)
+            }
+            val terms = mutableListOf<Int>()
+            val answer: Int
+            when (patternChoice) {
+                0 -> {
+                    val start = if (scale == 0) Random.nextInt(2, 16) else Random.nextInt(5, 35)
+                    val step = if (scale == 0) Random.nextInt(2, 10) else Random.nextInt(4, 16)
+                    var current = start
+                    repeat(4) {
+                        terms.add(current)
+                        current += step
+                    }
+                    answer = current
+                }
+                1 -> {
+                    val start = when (scale) {
+                        0 -> Random.nextInt(1, 5)
+                        1 -> Random.nextInt(1, 7)
+                        2 -> Random.nextInt(2, 11)
+                        3 -> Random.nextInt(3, 16)
+                        else -> Random.nextInt(5, 25)
+                    }
+                    val k = when (scale) {
+                        0 -> Random.nextInt(0, 3)
+                        1 -> Random.nextInt(1, 4)
+                        2 -> Random.nextInt(1, 6)
+                        3 -> Random.nextInt(2, 10)
+                        else -> Random.nextInt(3, 16)
+                    }
+                    var current = start
+                    repeat(4) {
+                        terms.add(current)
+                        current = current * 2 + k
+                    }
+                    answer = current
+                }
+                2 -> {
+                    val start = when (scale) {
+                        1 -> Random.nextInt(1, 11)
+                        2 -> Random.nextInt(4, 26)
+                        3 -> Random.nextInt(10, 51)
+                        else -> Random.nextInt(20, 100)
+                    }
+                    val d = when (scale) {
+                        1 -> Random.nextInt(2, 5)
+                        2 -> Random.nextInt(3, 8)
+                        3 -> Random.nextInt(5, 13)
+                        else -> Random.nextInt(9, 20)
+                    }
+                    var current = start
+                    for (i in 1..4) {
+                        terms.add(current)
+                        current += d * i
+                    }
+                    answer = current
+                }
+                else -> {
+                    val mult = when (scale) {
+                        2 -> listOf(2, 3).random()
+                        3 -> 3
+                        else -> listOf(3, 4).random()
+                    }
+                    val start = if (scale == 2) Random.nextInt(2, 9) else Random.nextInt(2, 12)
+                    var current = start
+                    repeat(4) {
+                        terms.add(current)
+                        current *= mult
+                    }
+                    answer = current
+                }
+            }
+            MathProblem(
+                prompt = "${terms.joinToString(", ")}, ?",
+                answer = answer,
+                template = template,
+                tier = tier
             )
         }
     }
 }
-}
 
-@Composable
-fun CustomSnoozeTimeAwayDialog(
-    defaultMinutes: Int,
-    onDismiss: () -> Unit,
-    onConfirmSnooze: (Int) -> Unit
-) {
-    var selectedMinutes by remember { mutableIntStateOf(defaultMinutes) }
-    var textInput by remember { mutableStateOf(defaultMinutes.toString()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Charcoal,
-        title = {
-            Text("Custom Snooze / Time Away", color = TextPrimary, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(
-                    text = "Adjust or write exact minutes away before the alarm rings again:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-
-                // Flexible Steppers (No fixed presets)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(-10, -5, -1, 1, 5, 10).forEach { delta ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = CharcoalLight,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CharcoalBorder),
-                            modifier = Modifier
-                                .clickable {
-                                    val updated = (selectedMinutes + delta).coerceIn(1, 180)
-                                    selectedMinutes = updated
-                                    textInput = updated.toString()
-                                }
-                        ) {
-                            Text(
-                                text = if (delta > 0) "+$delta" else "$delta",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (delta > 0) CyanAccent else TextSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Text field to write exact time
-                OutlinedTextField(
-                    value = textInput,
-                    onValueChange = { newVal ->
-                        val digits = newVal.filter { it.isDigit() }.take(3)
-                        textInput = digits
-                        val parsed = digits.toIntOrNull()
-                        if (parsed != null && parsed in 1..180) {
-                            selectedMinutes = parsed
-                        }
-                    },
-                    label = { Text("Exact Minutes Away") },
-                    placeholder = { Text("e.g. 12, 25, 45") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyanAccent,
-                        unfocusedBorderColor = CharcoalBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirmSnooze(selectedMinutes.coerceAtLeast(1)) },
-                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = DeepBlack)
-            ) {
-                Text("Snooze for ${selectedMinutes}m", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
-            }
-        }
-    )
-}
-
-// ==========================================
-// 1. MATH CHALLENGE VIEW
-// ==========================================
 @Composable
 fun MathChallengeView(
     difficulty: ChallengeDifficulty,
     totalProblems: Int = 3,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onAllSolved: () -> Unit
 ) {
+    val safeTotal = totalProblems.coerceAtLeast(1)
     var currentProblemIndex by remember { mutableIntStateOf(1) }
-    var num1 by remember { mutableIntStateOf(0) }
-    var num2 by remember { mutableIntStateOf(0) }
-    var operator by remember { mutableStateOf("+") }
+    var lastTemplate by remember { mutableStateOf<MathTemplate?>(null) }
+    var currentProblem by remember(difficulty, safeTotal) {
+        val initial = generateMathProblem(
+            baseDifficulty = difficulty,
+            tier = tierForProblemIndex(1, safeTotal),
+            previousTemplate = null
+        )
+        lastTemplate = initial.template
+        mutableStateOf(initial)
+    }
     var userInput by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
 
-    fun generateProblem() {
+    fun nextProblem(nextIndex: Int) {
+        val next = generateMathProblem(
+            baseDifficulty = difficulty,
+            tier = tierForProblemIndex(nextIndex, safeTotal),
+            previousTemplate = lastTemplate
+        )
+        lastTemplate = next.template
+        currentProblem = next
         userInput = ""
         showError = false
-        val range = when (difficulty) {
-            ChallengeDifficulty.EASY -> 5..20
-            ChallengeDifficulty.MEDIUM -> 15..50
-            ChallengeDifficulty.HARD -> 25..120
-        }
-        num1 = Random.nextInt(range.first, range.last)
-        num2 = Random.nextInt(range.first, range.last)
-        operator = if (difficulty == ChallengeDifficulty.EASY) "+" else listOf("+", "-", "×").random()
-        if (operator == "-" && num1 < num2) {
-            val temp = num1
-            num1 = num2
-            num2 = temp
-        }
-        if (operator == "×") {
-            num1 = Random.nextInt(3, 12)
-            num2 = Random.nextInt(3, 12)
+    }
+
+    fun submitAnswer() {
+        if (userInput.toIntOrNull() == currentProblem.answer) {
+            if (currentProblemIndex >= safeTotal) {
+                onAllSolved()
+            } else {
+                currentProblemIndex++
+                nextProblem(currentProblemIndex)
+            }
+        } else {
+            showError = true
+            userInput = ""
         }
     }
 
-    LaunchedEffect(Unit) {
-        generateProblem()
-    }
-
-    val correctAnswer = when (operator) {
-        "+" -> num1 + num2
-        "-" -> num1 - num2
-        "×" -> num1 * num2
-        else -> num1 + num2
-    }
-
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Charcoal),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.5f))
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Text(
+            text = "Problem $currentProblemIndex of $safeTotal",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Segmented horizontal progress bars matching PDF page 2
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.width(156.dp)
         ) {
-            Text(
-                text = "Math Series ($currentProblemIndex of $totalProblems)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = AmberPrimary,
-                letterSpacing = 0.5.sp
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "$num1 $operator $num2 = ?",
-                style = MaterialTheme.typography.displaySmall,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.6f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CharcoalLight)
-                    .border(1.dp, if (showError) Color(0xFFEF5350) else AmberPrimary, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = userInput.ifBlank { "_" },
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (showError) Color(0xFFEF5350) else TextPrimary
+            repeat(safeTotal) { index ->
+                val isFilled = index < currentProblemIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            if (isFilled) accentColor else MaterialTheme.colorScheme.surfaceVariant
+                        )
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(44.dp))
 
-            // Numeric Keypad
-            val keys = listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-                listOf("C", "0", "✓")
+        Text(
+            text = currentProblem.prompt,
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 36.sp,
+            lineHeight = 42.sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("math_problem_text")
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Answer box
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.72f)
+                .height(68.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .then(
+                    if (showError) {
+                        Modifier.border(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.error,
+                            RoundedCornerShape(18.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .testTag("math_answer_box"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = userInput.ifBlank { "" },
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (showError) MaterialTheme.colorScheme.error else accentColor
             )
+        }
 
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                keys.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { key ->
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp, 40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (key == "✓") AmberPrimary else CharcoalLight)
-                                    .clickable {
-                                        when (key) {
-                                            "C" -> userInput = ""
-                                            "✓" -> {
-                                                if (userInput.toIntOrNull() == correctAnswer) {
-                                                    if (currentProblemIndex >= totalProblems) {
-                                                        onAllSolved()
-                                                    } else {
-                                                        currentProblemIndex++
-                                                        generateProblem()
-                                                    }
-                                                } else {
-                                                    showError = true
-                                                    userInput = ""
-                                                }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(modifier = Modifier.height(20.dp), contentAlignment = Alignment.Center) {
+            if (showError) {
+                Text(
+                    text = "Wrong answer — try again",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("math_error_text")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // 3×4 Keypad matching PDF page 2: 1–9, -, 0, ←
+        val keys = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf("-", "0", "⌫")
+        )
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            keys.forEach { row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    row.forEach { key ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    when (key) {
+                                        "⌫" -> {
+                                            if (userInput.isNotEmpty()) {
+                                                userInput = userInput.dropLast(1)
                                             }
-                                            else -> {
-                                                if (userInput.length < 6) {
-                                                    userInput += key
-                                                    showError = false
-                                                }
+                                            showError = false
+                                        }
+                                        "-" -> {
+                                            if (userInput.isEmpty()) {
+                                                userInput = "-"
+                                                showError = false
                                             }
                                         }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = key,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (key == "✓") DeepBlack else TextPrimary
-                                )
+                                        else -> {
+                                            if (userInput.length < 7) {
+                                                userInput += key
+                                                showError = false
+                                            }
+                                        }
+                                    }
+                                }
+                                .testTag("math_key_$key")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (key == "⌫") {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Backspace",
+                                        tint = accentColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = key,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(
+            onClick = { submitAnswer() },
+            shape = RoundedCornerShape(30.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accentColor,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("math_check_button")
+        ) {
+            Text(
+                text = "Check",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
 // ==========================================
-// 2. MEMORY CHALLENGE VIEW
+// 2. MEMORY CHALLENGE VIEW (3×3 Grid, Page 3 left)
 // ==========================================
+private fun generateMemorySequence(length: Int, previous: List<Int>): List<Int> {
+    var candidate: List<Int>
+    var tries = 0
+    do {
+        candidate = List(length) { Random.nextInt(0, 9) }
+        tries++
+    } while (candidate == previous && tries < 20)
+    return candidate
+}
+
 @Composable
 fun MemoryChallengeView(
     difficulty: ChallengeDifficulty,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onSolved: () -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
     val sequenceLength = when (difficulty) {
-        ChallengeDifficulty.EASY -> 4
-        ChallengeDifficulty.MEDIUM -> 5
-        ChallengeDifficulty.HARD -> 6
+        ChallengeDifficulty.EASY -> 5
+        ChallengeDifficulty.MEDIUM -> 7
+        ChallengeDifficulty.HARD -> 9
     }
 
-    val targetSequence = remember {
-        List(sequenceLength) { Random.nextInt(0, 4) }
-    }
+    var attemptId by remember { mutableIntStateOf(0) }
+    var targetSequence by remember { mutableStateOf(generateMemorySequence(sequenceLength, emptyList())) }
 
     var activeFlashIndex by remember { mutableStateOf<Int?>(null) }
+    var flashStepIndex by remember { mutableIntStateOf(-1) }
     var isShowingSequence by remember { mutableStateOf(true) }
+    var isResetting by remember { mutableStateOf(false) }
     val userSequence = remember { mutableStateListOf<Int>() }
     var isWrong by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(attemptId) {
         isShowingSequence = true
-        delay(600)
-        for (index in targetSequence) {
+        isResetting = false
+        flashStepIndex = -1
+        userSequence.clear()
+        delay(550)
+        for ((step, index) in targetSequence.withIndex()) {
+            flashStepIndex = step
             activeFlashIndex = index
-            delay(550)
+            delay(460)
             activeFlashIndex = null
-            delay(250)
+            delay(200)
         }
+        flashStepIndex = -1
         isShowingSequence = false
     }
 
-    val colors = listOf(Color(0xFFFFB300), Color(0xFF00B0FF), Color(0xFF4CAF50), Color(0xFFAB47BC))
-
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Charcoal),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.5f))
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (isShowingSequence) "Watch the Sequence..." else "Repeat the Sequence (${userSequence.size}/$sequenceLength)",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = AmberPrimary
-            )
+        Text(
+            text = when {
+                isResetting -> "Try the new pattern"
+                isShowingSequence -> "Watch the pattern"
+                else -> "Repeat the pattern"
+            },
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isWrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
 
-            Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (row in 0..1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (col in 0..1) {
-                            val buttonIndex = row * 2 + col
-                            val isFlashed = activeFlashIndex == buttonIndex
-                            val buttonColor = colors[buttonIndex]
-
-                            Box(
-                                modifier = Modifier
-                                    .size(90.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (isFlashed) buttonColor else buttonColor.copy(alpha = 0.35f))
-                                    .border(
-                                        if (isFlashed) 3.dp else 1.dp,
-                                        if (isFlashed) Color.White else buttonColor,
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable(enabled = !isShowingSequence) {
-                                        userSequence.add(buttonIndex)
-                                        val currentIndex = userSequence.size - 1
-                                        if (targetSequence[currentIndex] != buttonIndex) {
-                                            isWrong = true
-                                            userSequence.clear()
-                                        } else if (userSequence.size == sequenceLength) {
-                                            onSolved()
-                                        }
-                                    }
-                            )
-                        }
-                    }
+        // Dot progress indicator matching PDF page 3
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(sequenceLength) { dotIndex ->
+                val isLit = if (isShowingSequence) {
+                    dotIndex <= flashStepIndex
+                } else {
+                    dotIndex < userSequence.size
                 }
-            }
-
-            if (isWrong) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Incorrect sequence! Tap button to retry.",
-                    color = Color(0xFFEF5350),
-                    fontSize = 11.sp
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isLit) accentColor else MaterialTheme.colorScheme.surfaceVariant
+                        )
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(44.dp))
+
+        // Clean 3×3 grid of rounded tiles flashing accent color
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            for (row in 0..2) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (col in 0..2) {
+                        val buttonIndex = row * 3 + col
+                        val isFlashed = activeFlashIndex == buttonIndex
+                        val tileColor = when {
+                            isFlashed && isWrong -> MaterialTheme.colorScheme.error
+                            isFlashed -> accentColor
+                            else -> MaterialTheme.colorScheme.surface
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(tileColor)
+                                .testTag("memory_tile_$buttonIndex")
+                                .clickable(enabled = !isShowingSequence && !isResetting) {
+                                    isWrong = false
+                                    val expectedIndex = targetSequence[userSequence.size]
+                                    if (expectedIndex != buttonIndex) {
+                                        isWrong = true
+                                        isResetting = true
+                                        val oldSeq = targetSequence
+                                        userSequence.clear()
+                                        coroutineScope.launch {
+                                            activeFlashIndex = buttonIndex
+                                            delay(350)
+                                            activeFlashIndex = null
+                                            delay(550)
+                                            isWrong = false
+                                            targetSequence = generateMemorySequence(sequenceLength, oldSeq)
+                                            attemptId++
+                                        }
+                                    } else {
+                                        userSequence.add(buttonIndex)
+                                        coroutineScope.launch {
+                                            activeFlashIndex = buttonIndex
+                                            delay(150)
+                                            if (activeFlashIndex == buttonIndex) {
+                                                activeFlashIndex = null
+                                            }
+                                        }
+                                        if (userSequence.size == sequenceLength) {
+                                            onSolved()
+                                        }
+                                    }
+                                }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(44.dp))
+
+        Text(
+            text = when {
+                isResetting -> "Wrong square"
+                isShowingSequence -> "Then repeat it"
+                else -> "${sequenceLength - userSequence.size} left"
+            },
+            fontSize = 14.sp,
+            color = if (isWrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
 // ==========================================
-// 3. PATTERN CHALLENGE VIEW
+// 3. PATTERN CHALLENGE VIEW (Shuffled Rules, Page 3 right)
 // ==========================================
+private enum class PatternRule(val prompt: String) {
+    LARGEST("Tap the largest number"),
+    EVENS_IN_ORDER("Tap the even numbers in order"),
+    ASCENDING_ORDER("Tap numbers in ascending order")
+}
+
+private data class PatternRound(
+    val rule: PatternRule,
+    val numbers: List<Int>,
+    val expectedSequence: List<Int>
+)
+
+private fun generatePatternRound(
+    previousRule: PatternRule?,
+    previousNumbers: List<Int>
+): PatternRound {
+    val availableRules = PatternRule.values().filter { it != previousRule }
+    val rule = availableRules[Random.nextInt(availableRules.size)]
+
+    var numbers: List<Int>
+    var tries = 0
+    do {
+        val evens = (2..98 step 2).shuffled().take(3)
+        val odds = (1..99 step 2).shuffled().take(3)
+        val extras = (1..99).filter { it !in evens && it !in odds }.shuffled().take(3)
+        numbers = (evens + odds + extras).shuffled()
+        tries++
+    } while (
+        tries < 25 &&
+        (numbers == previousNumbers || numbers == numbers.sorted() || numbers.count { it % 2 == 0 } < 3)
+    )
+
+    val expected = when (rule) {
+        PatternRule.LARGEST -> listOf(numbers.maxOrNull() ?: numbers.first())
+        PatternRule.EVENS_IN_ORDER -> numbers.filter { it % 2 == 0 }.sorted()
+        PatternRule.ASCENDING_ORDER -> numbers.sorted()
+    }
+
+    return PatternRound(rule = rule, numbers = numbers, expectedSequence = expected)
+}
+
 @Composable
 fun PatternChallengeView(
     difficulty: ChallengeDifficulty,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onSolved: () -> Unit
 ) {
-    val totalSteps = when (difficulty) {
+    val totalRounds = when (difficulty) {
         ChallengeDifficulty.EASY -> 3
         ChallengeDifficulty.MEDIUM -> 4
         ChallengeDifficulty.HARD -> 5
     }
 
-    var currentStep by remember { mutableIntStateOf(0) }
-    val stepTargets = remember { List(totalSteps) { Random.nextInt(1, 10) } }
+    var currentRoundIndex by remember { mutableIntStateOf(0) }
+    var round by remember { mutableStateOf(generatePatternRound(null, emptyList())) }
+    val tappedNumbers = remember { mutableStateListOf<Int>() }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Charcoal),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.5f))
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Text(
+            text = round.rule.prompt,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Round ${currentRoundIndex + 1} of $totalRounds",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(36.dp))
+
         Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "Tap Target Number (${currentStep + 1}/$totalSteps)",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = AmberPrimary
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "Tap number ${stepTargets[currentStep]}",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            val buttons = (1..9).toList()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                buttons.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { num ->
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp, 46.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(CharcoalLight)
-                                    .border(1.dp, CharcoalBorder, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (num == stepTargets[currentStep]) {
-                                            if (currentStep + 1 >= totalSteps) {
+            round.numbers.chunked(3).forEach { row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    row.forEach { num ->
+                        val isAlreadyTapped = num in tappedNumbers
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isAlreadyTapped) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .testTag("pattern_num_$num")
+                                .clickable(enabled = !isAlreadyTapped) {
+                                    val nextExpected = round.expectedSequence[tappedNumbers.size]
+                                    if (num == nextExpected) {
+                                        errorText = null
+                                        tappedNumbers.add(num)
+                                        if (tappedNumbers.size == round.expectedSequence.size) {
+                                            if (currentRoundIndex + 1 >= totalRounds) {
                                                 onSolved()
                                             } else {
-                                                currentStep++
+                                                val prevRule = round.rule
+                                                val prevNums = round.numbers
+                                                currentRoundIndex++
+                                                tappedNumbers.clear()
+                                                round = generatePatternRound(prevRule, prevNums)
                                             }
                                         }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
+                                    } else {
+                                        val prevRule = round.rule
+                                        val prevNums = round.numbers
+                                        tappedNumbers.clear()
+                                        round = generatePatternRound(prevRule, prevNums)
+                                        errorText = "Wrong tap — try the new board"
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "$num",
-                                    fontSize = 16.sp,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = if (isAlreadyTapped) accentColor else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        Box(modifier = Modifier.height(22.dp), contentAlignment = Alignment.Center) {
+            if (errorText != null) {
+                Text(
+                    text = errorText ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
