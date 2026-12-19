@@ -1,0 +1,6 @@
+{
+  "name": "Chronos",
+  "description": "A premium minimalist Android clock app featuring customizable digital and analog clock faces, smart alarms with groups, wake-up challenges, calendar alarms, and world clock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
