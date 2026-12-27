@@ -435,19 +435,21 @@ fun AlarmRingingScreen(
                                     fontSize = 15.sp
                                 )
                             }
-                            TextButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("btn_dismiss_free")
-                            ) {
-                                Text(
-                                    text = "Stop alarm",
-                                    color = accentColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                )
+                            if (!requiresChallengeForDismiss) {
+                                TextButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("btn_dismiss_free")
+                                ) {
+                                    Text(
+                                        text = "Stop alarm",
+                                        color = accentColor,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp
+                                    )
+                                }
                             }
                         }
                     }

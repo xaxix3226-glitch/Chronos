@@ -201,6 +201,7 @@ fun CreateEditAlarmScreen(
                 initialAlarm.autoSnoozeEnabled
         )
     }
+    var challengeToStop by remember { mutableStateOf(initialAlarm?.requireChallengeToStop ?: false) }
     var showVibrationSheet by remember { mutableStateOf(false) }
 
     // Nothing expanded at first
@@ -358,6 +359,7 @@ fun CreateEditAlarmScreen(
                                 vibrate = vibrate,
                                 vibrationPattern = vibrationPattern,
                                 autoSnoozeEnabled = !snoozeOff,
+                                requireChallengeToStop = alarmMode == AlarmMode.CHALLENGE_SNOOZE && challengeToStop,
                                 autoSnoozeIntervalMinutes = autoSnoozeIntervalMinutes,
                                 sunriseEnabled = if (alarmMode == AlarmMode.SUNRISE) true else sunriseEnabled,
                                 sunriseDurationMinutes = sunriseDurationMinutes,
@@ -838,7 +840,11 @@ fun CreateEditAlarmScreen(
                             } else {
                                 "Solve the challenge to stop. No snooze."
                             }
-                            AlarmMode.CHALLENGE_SNOOZE -> "Solve the challenge to snooze. Stopping is free."
+                            AlarmMode.CHALLENGE_SNOOZE -> if (challengeToStop) {
+                                "Solve the challenge to snooze or stop."
+                            } else {
+                                "Solve the challenge to snooze. Stopping is free."
+                            }
                             AlarmMode.GUARANTEED -> "Solve the challenge to stop. No snooze, full volume."
                             AlarmMode.SUNRISE -> "Screen brightens first, then the alarm rings at your set time."
                         },
@@ -861,6 +867,25 @@ fun CreateEditAlarmScreen(
                                 checked = allowSnooze,
                                 onCheckedChange = { allowSnooze = it },
                                 modifier = Modifier.testTag("allow_snooze_switch")
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = alarmMode == AlarmMode.CHALLENGE_SNOOZE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Challenge to stop too",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Switch(
+                                checked = challengeToStop,
+                                onCheckedChange = { challengeToStop = it },
+                                modifier = Modifier.testTag("challenge_to_stop_switch")
                             )
                         }
                     }

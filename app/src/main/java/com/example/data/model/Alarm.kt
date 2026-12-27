@@ -84,6 +84,9 @@ data class Alarm(
     val missedRepeatMinutes: Int = 10,
     @ColumnInfo(defaultValue = "0")
     val skipUntilMillis: Long = 0L,
+    /** Challenge to Snooze only: stopping needs the challenge too. */
+    @ColumnInfo(defaultValue = "0")
+    val requireChallengeToStop: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun getFormattedTime(use24Hour: Boolean = false): String {
@@ -105,7 +108,12 @@ data class Alarm(
         AlarmMode.GUARANTEED, AlarmMode.CHALLENGE_DISMISSAL ->
             if (challengeType == ChallengeType.NONE) ChallengeType.MATH else challengeType
         AlarmMode.SUNRISE -> challengeType
-        AlarmMode.NORMAL, AlarmMode.CHALLENGE_SNOOZE -> ChallengeType.NONE
+        AlarmMode.CHALLENGE_SNOOZE -> when {
+            !requireChallengeToStop -> ChallengeType.NONE
+            challengeType == ChallengeType.NONE -> ChallengeType.MATH
+            else -> challengeType
+        }
+        AlarmMode.NORMAL -> ChallengeType.NONE
     }
 
     /** Guaranteed never snoozes. Challenge Dismissal can have snooze switched off. */
