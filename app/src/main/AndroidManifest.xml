@@ -44,6 +44,13 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance" />
 
+        <activity
+            android:name=".alarm.SunriseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="" />
+
         <service
             android:name=".alarm.AlarmService"
             android:exported="false"

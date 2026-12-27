@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -142,6 +143,9 @@ class AlarmRingingActivity : ComponentActivity() {
                     minute = Calendar.getInstance().get(Calendar.MINUTE)
                 )
 
+                // Back must not hide a ringing alarm
+                BackHandler {}
+
                 AlarmRingingScreen(
                     alarm = alarm,
                     isWakeCheck = wakeCheckState,
@@ -242,12 +246,11 @@ fun AlarmRingingScreen(
     val use24Hour = remember { prefs.getBoolean("key_use_24_hour", false) }
 
     var isChallengeActive by remember { mutableStateOf(false) }
-    var challengeCompleted by remember { mutableStateOf(false) }
     var pendingSnoozeMinutes by remember { mutableStateOf<Int?>(null) }
 
     val isGuaranteed = alarm.alarmMode == AlarmMode.GUARANTEED
-    val requiresChallengeForDismiss = alarm.alarmMode == AlarmMode.CHALLENGE_DISMISSAL &&
-        alarm.challengeType != ChallengeType.NONE && !challengeCompleted
+    val dismissChallenge = alarm.dismissChallenge()
+    val requiresChallengeForDismiss = dismissChallenge != ChallengeType.NONE
     val requiresChallengeForSnooze = alarm.alarmMode == AlarmMode.CHALLENGE_SNOOZE &&
         alarm.challengeType != ChallengeType.NONE
 
@@ -355,7 +358,7 @@ fun AlarmRingingScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        when (alarm.challengeType) {
+                        when (if (isSnoozeChallengeActive) alarm.challengeType else dismissChallenge) {
                             ChallengeType.MATH -> {
                                 MathChallengeView(
                                     difficulty = alarm.challengeDifficulty,
@@ -368,8 +371,7 @@ fun AlarmRingingScreen(
                                             isChallengeActive = false
                                             onCustomSnooze(mins)
                                         } else {
-                                            challengeCompleted = true
-                                            isChallengeActive = false
+                                            onDismiss()
                                         }
                                     }
                                 )
@@ -385,8 +387,7 @@ fun AlarmRingingScreen(
                                             isChallengeActive = false
                                             onCustomSnooze(mins)
                                         } else {
-                                            challengeCompleted = true
-                                            isChallengeActive = false
+                                            onDismiss()
                                         }
                                     }
                                 )
@@ -402,8 +403,7 @@ fun AlarmRingingScreen(
                                             isChallengeActive = false
                                             onCustomSnooze(mins)
                                         } else {
-                                            challengeCompleted = true
-                                            isChallengeActive = false
+                                            onDismiss()
                                         }
                                     }
                                 )
@@ -525,7 +525,7 @@ fun AlarmRingingScreen(
 
                         if (requiresChallengeForDismiss) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            val hintText = when (alarm.challengeType) {
+                            val hintText = when (dismissChallenge) {
                                 ChallengeType.MATH -> {
                                     val count = alarm.mathProblemCount.coerceAtLeast(1)
                                     if (count == 1) "Solve 1 problem to stop" else "Solve $count problems to stop"

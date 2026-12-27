@@ -10,6 +10,8 @@ import com.example.data.db.AlarmLogDao
 import com.example.data.model.Alarm
 import com.example.data.model.AlarmEventType
 import com.example.data.model.AlarmGroup
+import com.example.data.model.AlarmMode
+import com.example.data.model.ChallengeType
 import com.example.data.model.AlarmLog
 import com.example.widget.ChronosAlarmWidget
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +161,15 @@ class AlarmRepository(
                     soundTitle = group.defaultSoundTitle ?: alarm.soundTitle,
                     soundUri = group.defaultSoundUri ?: alarm.soundUri,
                     challengeType = group.groupChallengeType,
-                    challengeDifficulty = group.groupChallengeDifficulty
+                    challengeDifficulty = group.groupChallengeDifficulty,
+                    alarmMode = when {
+                        group.groupChallengeType != ChallengeType.NONE && alarm.alarmMode == AlarmMode.NORMAL ->
+                            AlarmMode.CHALLENGE_DISMISSAL
+                        group.groupChallengeType == ChallengeType.NONE &&
+                            (alarm.alarmMode == AlarmMode.CHALLENGE_DISMISSAL ||
+                                alarm.alarmMode == AlarmMode.CHALLENGE_SNOOZE) -> AlarmMode.NORMAL
+                        else -> alarm.alarmMode
+                    }
                 )
                 alarmDao.updateAlarm(updated)
                 if (updated.isEnabled && !group.isSnoozedForToday && group.isEnabled) {

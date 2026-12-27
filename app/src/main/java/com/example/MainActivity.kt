@@ -180,6 +180,9 @@ class MainActivity : ComponentActivity() {
                                                 onNavigateBack = {
                                                     currentTab = ChronosNavigationTab.ALARMS
                                                 },
+                                                onAddAlarm = { groupId ->
+                                                    currentScreen = CurrentScreen.CreateEditAlarm(null, groupId)
+                                                },
                                                 onSelectGroupAndShowAlarms = { groupId ->
                                                     viewModel.selectGroupFilter(groupId)
                                                     currentTab = ChronosNavigationTab.ALARMS

@@ -57,7 +57,8 @@ import com.example.ui.components.GroupSettingsDialog
 fun AlarmGroupsScreen(
     viewModel: ChronosViewModel,
     onNavigateBack: () -> Unit,
-    onSelectGroupAndShowAlarms: (Long) -> Unit
+    onSelectGroupAndShowAlarms: (Long) -> Unit,
+    onAddAlarm: (Long) -> Unit
 ) {
     val allGroups by viewModel.allGroups.collectAsState()
     val allAlarms by viewModel.allAlarms.collectAsState()
@@ -200,7 +201,8 @@ fun AlarmGroupsScreen(
                         onSnoozeToday = { snooze -> viewModel.snoozeGroupForToday(group.id, snooze) },
                         onEditSettings = { editingGroup = group },
                         onDelete = { viewModel.deleteGroup(group.id) },
-                        onClick = { onSelectGroupAndShowAlarms(group.id) }
+                        onClick = { onSelectGroupAndShowAlarms(group.id) },
+                        onAddAlarm = { onAddAlarm(group.id) }
                     )
                 }
 

@@ -14,6 +14,12 @@ class AlarmReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             AlarmScheduler.ACTION_TRIGGER_ALARM -> {
+                // The early sunrise trigger is light only. The alarm rings at its own time.
+                if (intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_SUNRISE, false)) {
+                    val targetMillis = intent.getLongExtra(AlarmScheduler.EXTRA_TARGET_MILLIS, 0L)
+                    SunriseActivity.showNotification(context, alarmId, targetMillis)
+                    return
+                }
                 val serviceIntent = Intent(context, AlarmService::class.java).apply {
                     action = AlarmService.ACTION_START_ALARM
                     putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)

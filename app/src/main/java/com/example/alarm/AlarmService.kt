@@ -19,6 +19,7 @@ import com.example.data.model.Alarm
 import com.example.data.model.AlarmEventType
 import com.example.data.model.AlarmLog
 import com.example.data.model.AlarmMode
+import com.example.data.model.ChallengeType
 import com.example.widget.ChronosAlarmWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +132,7 @@ class AlarmService : Service() {
             }
 
             currentRingingAlarm = targetAlarm
+            SunriseActivity.cancelNotification(applicationContext, targetAlarm.id)
             isCurrentRingWakeCheck = isWakeCheck
             cancelSnoozeNotification(targetAlarm.id)
             cancelMissedNotification(targetAlarm.id)
@@ -291,6 +293,8 @@ class AlarmService : Service() {
 
     private fun handleSnooze(alarmId: Long, snoozeMinutes: Int) {
         val safeSnoozeMinutes = snoozeMinutes.coerceAtLeast(1)
+        val canDismissFreely =
+            (currentRingingAlarm?.dismissChallenge() ?: ChallengeType.NONE) == ChallengeType.NONE
         val alarmName = currentRingingAlarm?.name?.ifBlank { "Alarm" } ?: "Alarm"
 
         SoundManager.stopAlarmSound()
@@ -304,7 +308,7 @@ class AlarmService : Service() {
         }
 
         val snoozeUntilMillis = System.currentTimeMillis() + (safeSnoozeMinutes * 60 * 1000L)
-        showSnoozedNotification(alarmId, alarmName, snoozeUntilMillis)
+        showSnoozedNotification(alarmId, alarmName, snoozeUntilMillis, canDismissFreely)
 
         serviceScope.launch(Dispatchers.IO) {
             val app = applicationContext as? ChronosApp
@@ -451,6 +455,9 @@ class AlarmService : Service() {
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPendingIntent, true)
 
+        // Tapping the notification always leads back to the ringing screen
+        builder.setContentIntent(fullScreenPendingIntent)
+
         if (!isWakeCheck && alarm.alarmMode != AlarmMode.GUARANTEED && alarm.alarmMode != AlarmMode.CHALLENGE_SNOOZE) {
             builder.addAction(
                 android.R.drawable.ic_lock_idle_alarm,
@@ -459,16 +466,24 @@ class AlarmService : Service() {
             )
         }
 
-        return builder
-            .addAction(
+        // No shortcut around a challenge from the notification shade
+        if (isWakeCheck || alarm.dismissChallenge() == ChallengeType.NONE) {
+            builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 if (isWakeCheck) "I'm up" else "Dismiss",
                 dismissPendingIntent
             )
-            .build()
+        }
+
+        return builder.build()
     }
 
-    private fun showSnoozedNotification(alarmId: Long, alarmName: String, snoozeUntilMillis: Long) {
+    private fun showSnoozedNotification(
+        alarmId: Long,
+        alarmName: String,
+        snoozeUntilMillis: Long,
+        canDismissFreely: Boolean
+    ) {
         val formattedTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(snoozeUntilMillis))
         val dismissIntent = Intent(applicationContext, AlarmReceiver::class.java).apply {
             action = AlarmScheduler.ACTION_DISMISS_ALARM
@@ -490,7 +505,11 @@ class AlarmService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissPendingIntent)
+            .apply {
+                if (canDismissFreely) {
+                    addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissPendingIntent)
+                }
+            }
             .build()
 
         try {

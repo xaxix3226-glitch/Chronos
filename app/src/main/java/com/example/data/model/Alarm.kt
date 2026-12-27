@@ -20,7 +20,7 @@ enum class ChallengeDifficulty(val displayName: String) {
 
 enum class AlarmMode(val displayName: String, val badgeText: String, val description: String) {
     NORMAL("Normal", "Standard", "Standard gentle or sound alarm with quick snooze"),
-    GUARANTEED("Guaranteed Wake-Up", "Guaranteed", "Cannot be snoozed, forced volume override"),
+    GUARANTEED("Guaranteed Wake-Up", "Guaranteed", "Solve a challenge to stop, no snooze, full volume"),
     CHALLENGE_DISMISSAL("Challenge Dismissal", "Challenge", "Cognitive challenge (Math, Memory, Pattern) required to dismiss"),
     CHALLENGE_SNOOZE("Challenge Snooze", "Earn Snooze", "Must solve a challenge to earn snooze"),
     SUNRISE("Sunrise Wake-Up", "Sunrise", "Gentle screen light simulation before audio")
@@ -98,6 +98,14 @@ data class Alarm(
             val amPm = if (hour < 12) "AM" else "PM"
             String.format("%d:%02d %s", displayHour, minute, amPm)
         }
+    }
+
+    /** The challenge that must be solved before this alarm can be stopped. */
+    fun dismissChallenge(): ChallengeType = when (alarmMode) {
+        AlarmMode.GUARANTEED, AlarmMode.CHALLENGE_DISMISSAL ->
+            if (challengeType == ChallengeType.NONE) ChallengeType.MATH else challengeType
+        AlarmMode.SUNRISE -> challengeType
+        AlarmMode.NORMAL, AlarmMode.CHALLENGE_SNOOZE -> ChallengeType.NONE
     }
 
     fun isOnceOnly(): Boolean = daysOfWeek.isEmpty() && specificDateMillis == null

@@ -1,6 +1,18 @@
 package com.example.ui.screens
 
 import android.content.Context
+import kotlin.math.abs
+import com.example.data.model.AlarmGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,8 +47,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -193,6 +203,32 @@ fun CreateEditAlarmScreen(
         expandedRow = if (expandedRow == key) null else key
     }
 
+    fun applyGroup(group: AlarmGroup) {
+        selectedGroupId = group.id
+        group.defaultSoundTitle?.let {
+            soundTitle = it
+            soundUri = group.defaultSoundUri
+        }
+        if (group.groupChallengeType != ChallengeType.NONE) {
+            challengeType = group.groupChallengeType
+            challengeDifficulty = group.groupChallengeDifficulty
+            if (alarmMode == AlarmMode.NORMAL) {
+                alarmMode = AlarmMode.CHALLENGE_DISMISSAL
+            }
+        }
+    }
+
+    // A new alarm started from a group takes that group's sound and challenge
+    var groupDefaultsApplied by remember { mutableStateOf(initialAlarm != null || defaultGroupId == null) }
+    LaunchedEffect(allGroups) {
+        if (!groupDefaultsApplied) {
+            allGroups.firstOrNull { it.id == defaultGroupId }?.let {
+                applyGroup(it)
+                groupDefaultsApplied = true
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             SoundManager.stopPreview()
@@ -287,8 +323,6 @@ fun CreateEditAlarmScreen(
                     Button(
                         onClick = {
                             SoundManager.stopPreview()
-                            val isChallengeMode = alarmMode == AlarmMode.CHALLENGE_DISMISSAL ||
-                                alarmMode == AlarmMode.CHALLENGE_SNOOZE
                             val isGuaranteedMode = alarmMode == AlarmMode.GUARANTEED
                             val alarmToSave = (initialAlarm ?: Alarm()).copy(
                                 name = label.trim().ifEmpty { "Alarm" },
@@ -300,10 +334,10 @@ fun CreateEditAlarmScreen(
                                 soundTitle = soundTitle,
                                 soundUri = soundUri,
                                 alarmMode = alarmMode,
-                                challengeType = if (isChallengeMode) {
-                                    if (challengeType == ChallengeType.NONE) ChallengeType.MATH else challengeType
-                                } else {
-                                    ChallengeType.NONE
+                                challengeType = when (alarmMode) {
+                                    AlarmMode.NORMAL -> ChallengeType.NONE
+                                    AlarmMode.SUNRISE -> challengeType
+                                    else -> if (challengeType == ChallengeType.NONE) ChallengeType.MATH else challengeType
                                 },
                                 challengeDifficulty = challengeDifficulty,
                                 mathProblemCount = problemCount,
@@ -371,24 +405,16 @@ fun CreateEditAlarmScreen(
                 ) {
                     TimeDigitTile(
                         value = String.format("%02d", displayHour),
-                        onIncrement = {
+                        label = "Hour",
+                        onStep = { direction ->
                             if (use24Hour) {
-                                hour = (hour + 1) % 24
+                                hour = Math.floorMod(hour + direction, 24)
                             } else {
-                                val next = if (displayHour == 12) 1 else displayHour + 1
-                                hour = if (isAm) (if (next == 12) 0 else next) else (if (next == 12) 12 else next + 12)
+                                // Read the current values, not the ones from the last redraw
+                                val next = Math.floorMod(hour % 12 + direction, 12)
+                                hour = if (isAm) next else next + 12
                             }
-                        },
-                        onDecrement = {
-                            if (use24Hour) {
-                                hour = if (hour - 1 < 0) 23 else hour - 1
-                            } else {
-                                val prev = if (displayHour == 1) 12 else displayHour - 1
-                                hour = if (isAm) (if (prev == 12) 0 else prev) else (if (prev == 12) 12 else prev + 12)
-                            }
-                        },
-                        incDesc = "Increase hour",
-                        decDesc = "Decrease hour"
+                        }
                     )
 
                     Text(
@@ -402,10 +428,13 @@ fun CreateEditAlarmScreen(
 
                     TimeDigitTile(
                         value = String.format("%02d", minute),
-                        onIncrement = { minute = (minute + 5) % 60 },
-                        onDecrement = { minute = if (minute - 5 < 0) 55 else minute - 5 },
-                        incDesc = "Increase minute",
-                        decDesc = "Decrease minute"
+                        label = "Minute",
+                        onStep = { direction -> minute = Math.floorMod(minute + direction, 60) },
+                        onVerticalStep = { direction ->
+                            // Land on the next multiple of 5
+                            val next = if (direction > 0) (minute / 5 + 1) * 5 else ((minute + 4) / 5 - 1) * 5
+                            minute = Math.floorMod(next, 60)
+                        }
                     )
 
                     if (!use24Hour) {
@@ -598,18 +627,7 @@ fun CreateEditAlarmScreen(
                         }
                         FilterChip(
                             selected = isSelected,
-                            onClick = {
-                                selectedGroupId = group.id
-                                group.defaultSoundTitle?.let { soundTitle = it }
-                                group.defaultSoundUri?.let { soundUri = it }
-                                if (group.groupChallengeType != ChallengeType.NONE) {
-                                    challengeType = group.groupChallengeType
-                                    challengeDifficulty = group.groupChallengeDifficulty
-                                    if (alarmMode == AlarmMode.NORMAL) {
-                                        alarmMode = AlarmMode.CHALLENGE_DISMISSAL
-                                    }
-                                }
-                            },
+                            onClick = { applyGroup(group) },
                             leadingIcon = {
                                 Box(
                                     modifier = Modifier
@@ -662,13 +680,17 @@ fun CreateEditAlarmScreen(
                                         .heightIn(min = 40.dp)
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable {
+                                            // Guaranteed Wake-Up always needs a challenge
+                                            if (type == ChallengeType.NONE && alarmMode == AlarmMode.GUARANTEED) {
+                                                return@clickable
+                                            }
                                             challengeType = type
                                             if (type == ChallengeType.NONE) {
                                                 if (alarmMode == AlarmMode.CHALLENGE_DISMISSAL || alarmMode == AlarmMode.CHALLENGE_SNOOZE) {
                                                     alarmMode = AlarmMode.NORMAL
                                                 }
                                             } else {
-                                                if (alarmMode != AlarmMode.CHALLENGE_SNOOZE) {
+                                                if (alarmMode == AlarmMode.NORMAL) {
                                                     alarmMode = AlarmMode.CHALLENGE_DISMISSAL
                                                 }
                                             }
@@ -771,6 +793,7 @@ fun CreateEditAlarmScreen(
                                 selected = isSelected,
                                 onClick = {
                                     alarmMode = mode
+                                    sunriseEnabled = mode == AlarmMode.SUNRISE
                                     when (mode) {
                                         AlarmMode.CHALLENGE_DISMISSAL,
                                         AlarmMode.CHALLENGE_SNOOZE -> {
@@ -778,12 +801,15 @@ fun CreateEditAlarmScreen(
                                                 challengeType = ChallengeType.MATH
                                             }
                                         }
-                                        AlarmMode.SUNRISE -> sunriseEnabled = true
+                                        AlarmMode.SUNRISE -> Unit
                                         AlarmMode.GUARANTEED -> {
+                                            if (challengeType == ChallengeType.NONE) {
+                                                challengeType = ChallengeType.MATH
+                                            }
                                             gradualVolume = false
                                             startVolume = 1.0f
                                         }
-                                        AlarmMode.NORMAL -> sunriseEnabled = false
+                                        AlarmMode.NORMAL -> challengeType = ChallengeType.NONE
                                     }
                                 },
                                 label = { Text(labelText) },
@@ -795,6 +821,18 @@ fun CreateEditAlarmScreen(
                             )
                         }
                     }
+
+                    Text(
+                        text = when (alarmMode) {
+                            AlarmMode.NORMAL -> "Swipe to stop. Snooze allowed."
+                            AlarmMode.CHALLENGE_DISMISSAL -> "Solve the challenge to stop. Snooze is free."
+                            AlarmMode.CHALLENGE_SNOOZE -> "Solve the challenge to snooze. Stopping is free."
+                            AlarmMode.GUARANTEED -> "Solve the challenge to stop. No snooze, full volume."
+                            AlarmMode.SUNRISE -> "Screen brightens first, then the alarm rings at your set time."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     AnimatedVisibility(visible = alarmMode == AlarmMode.SUNRISE) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1006,39 +1044,59 @@ fun CreateEditAlarmScreen(
 @Composable
 private fun TimeDigitTile(
     value: String,
-    onIncrement: () -> Unit,
-    onDecrement: () -> Unit,
-    incDesc: String,
-    decDesc: String
+    label: String,
+    onStep: (Int) -> Unit,
+    onVerticalStep: (Int) -> Unit = onStep
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onIncrement, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = incDesc,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(width = 96.dp, height = 84.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = value,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+    val haptics = LocalHapticFeedback.current
+    val currentOnStep by rememberUpdatedState(onStep)
+    val currentOnVerticalStep by rememberUpdatedState(onVerticalStep)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .size(width = 96.dp, height = 120.dp)
+            .pointerInput(Unit) {
+                val stepPx = 24.dp.toPx()
+                var horizontal: Boolean? = null
+                var travelled = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        horizontal = null
+                        travelled = 0f
+                    }
+                ) { change, amount ->
+                    change.consume()
+                    // Lock to one direction for the whole swipe
+                    val isHorizontal = horizontal ?: (abs(amount.x) > abs(amount.y))
+                    horizontal = isHorizontal
+                    // Right and up both increase
+                    travelled += if (isHorizontal) amount.x else -amount.y
+                    while (abs(travelled) >= stepPx) {
+                        val direction = if (travelled > 0) 1 else -1
+                        travelled -= direction * stepPx
+                        if (isHorizontal) currentOnStep(direction) else currentOnVerticalStep(direction)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            }
+            .semantics {
+                contentDescription = "$label $value"
+                customActions = listOf(
+                    CustomAccessibilityAction("Increase $label") { currentOnStep(1); true },
+                    CustomAccessibilityAction("Decrease $label") { currentOnStep(-1); true }
                 )
             }
-        }
-        IconButton(onClick = onDecrement, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = decDesc,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            .testTag("time_tile_${label.lowercase()}")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = value,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 44.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
