@@ -666,7 +666,10 @@ fun CreateEditAlarmScreen(
                                 .fillMaxWidth()
                                 .padding(4.dp)
                         ) {
-                            ChallengeType.values().forEach { type ->
+                            ChallengeType.values().filter {
+                                // Guaranteed Wake-Up always needs a challenge, so no Off there
+                                it != ChallengeType.NONE || alarmMode != AlarmMode.GUARANTEED
+                            }.forEach { type ->
                                 val isSelected = challengeType == type
                                 Surface(
                                     color = if (isSelected) {
@@ -680,10 +683,6 @@ fun CreateEditAlarmScreen(
                                         .heightIn(min = 40.dp)
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable {
-                                            // Guaranteed Wake-Up always needs a challenge
-                                            if (type == ChallengeType.NONE && alarmMode == AlarmMode.GUARANTEED) {
-                                                return@clickable
-                                            }
                                             challengeType = type
                                             if (type == ChallengeType.NONE) {
                                                 if (alarmMode == AlarmMode.CHALLENGE_DISMISSAL || alarmMode == AlarmMode.CHALLENGE_SNOOZE) {
