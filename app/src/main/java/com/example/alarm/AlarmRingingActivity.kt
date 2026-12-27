@@ -254,7 +254,7 @@ fun AlarmRingingScreen(
     val requiresChallengeForSnooze = alarm.alarmMode == AlarmMode.CHALLENGE_SNOOZE &&
         alarm.challengeType != ChallengeType.NONE
 
-    val canSnooze = !isGuaranteed
+    val canSnooze = alarm.snoozeAllowed()
     val isSunrise = alarm.sunriseEnabled || alarm.alarmMode == AlarmMode.SUNRISE
 
     // Map legacy SOLAR_AMBER saved alarms to INDIGO_DAWN so nothing orange appears unexpectedly

@@ -194,6 +194,13 @@ fun CreateEditAlarmScreen(
     val problemCount = remember { initialAlarm?.mathProblemCount ?: 3 }
     var ringDurationMinutes by remember { mutableIntStateOf(initialAlarm?.ringDurationMinutes ?: 3) }
     var missedRepeatMinutes by remember { mutableIntStateOf(initialAlarm?.missedRepeatMinutes ?: 10) }
+    var allowSnooze by remember {
+        // Guaranteed alarms are stored with snooze off, so don't carry that into other modes
+        mutableStateOf(
+            initialAlarm == null || initialAlarm.alarmMode == AlarmMode.GUARANTEED ||
+                initialAlarm.autoSnoozeEnabled
+        )
+    }
     var showVibrationSheet by remember { mutableStateOf(false) }
 
     // Nothing expanded at first
@@ -258,7 +265,9 @@ fun CreateEditAlarmScreen(
     } else {
         challengeType.displayName
     }
-    val snoozeValueText = if (alarmMode == AlarmMode.GUARANTEED) {
+    val snoozeOff = alarmMode == AlarmMode.GUARANTEED ||
+        (alarmMode == AlarmMode.CHALLENGE_DISMISSAL && !allowSnooze)
+    val snoozeValueText = if (snoozeOff) {
         "Off"
     } else {
         "$autoSnoozeIntervalMinutes min"
@@ -348,7 +357,7 @@ fun CreateEditAlarmScreen(
                                 overrideSilentAndDnd = if (isGuaranteedMode) true else (initialAlarm?.overrideSilentAndDnd ?: true),
                                 vibrate = vibrate,
                                 vibrationPattern = vibrationPattern,
-                                autoSnoozeEnabled = !isGuaranteedMode,
+                                autoSnoozeEnabled = !snoozeOff,
                                 autoSnoozeIntervalMinutes = autoSnoozeIntervalMinutes,
                                 sunriseEnabled = if (alarmMode == AlarmMode.SUNRISE) true else sunriseEnabled,
                                 sunriseDurationMinutes = sunriseDurationMinutes,
@@ -824,7 +833,11 @@ fun CreateEditAlarmScreen(
                     Text(
                         text = when (alarmMode) {
                             AlarmMode.NORMAL -> "Swipe to stop. Snooze allowed."
-                            AlarmMode.CHALLENGE_DISMISSAL -> "Solve the challenge to stop. Snooze is free."
+                            AlarmMode.CHALLENGE_DISMISSAL -> if (allowSnooze) {
+                                "Solve the challenge to stop. Snooze is free."
+                            } else {
+                                "Solve the challenge to stop. No snooze."
+                            }
                             AlarmMode.CHALLENGE_SNOOZE -> "Solve the challenge to snooze. Stopping is free."
                             AlarmMode.GUARANTEED -> "Solve the challenge to stop. No snooze, full volume."
                             AlarmMode.SUNRISE -> "Screen brightens first, then the alarm rings at your set time."
@@ -832,6 +845,25 @@ fun CreateEditAlarmScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    AnimatedVisibility(visible = alarmMode == AlarmMode.CHALLENGE_DISMISSAL) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Allow snooze",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Switch(
+                                checked = allowSnooze,
+                                onCheckedChange = { allowSnooze = it },
+                                modifier = Modifier.testTag("allow_snooze_switch")
+                            )
+                        }
+                    }
 
                     AnimatedVisibility(visible = alarmMode == AlarmMode.SUNRISE) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -876,9 +908,9 @@ fun CreateEditAlarmScreen(
             FlatExpandableRow(
                 title = "Snooze",
                 value = snoozeValueText,
-                expanded = expandedRow == "snooze" && alarmMode != AlarmMode.GUARANTEED,
+                expanded = expandedRow == "snooze" && !snoozeOff,
                 onToggle = {
-                    if (alarmMode != AlarmMode.GUARANTEED) toggleRow("snooze")
+                    if (!snoozeOff) toggleRow("snooze")
                 },
                 testTag = "row_snooze"
             ) {

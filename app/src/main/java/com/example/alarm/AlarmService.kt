@@ -458,7 +458,7 @@ class AlarmService : Service() {
         // Tapping the notification always leads back to the ringing screen
         builder.setContentIntent(fullScreenPendingIntent)
 
-        if (!isWakeCheck && alarm.alarmMode != AlarmMode.GUARANTEED && alarm.alarmMode != AlarmMode.CHALLENGE_SNOOZE) {
+        if (!isWakeCheck && alarm.snoozeAllowed() && alarm.alarmMode != AlarmMode.CHALLENGE_SNOOZE) {
             builder.addAction(
                 android.R.drawable.ic_lock_idle_alarm,
                 "Snooze (${alarm.autoSnoozeIntervalMinutes}m)",

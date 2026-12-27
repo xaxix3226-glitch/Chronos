@@ -108,6 +108,13 @@ data class Alarm(
         AlarmMode.NORMAL, AlarmMode.CHALLENGE_SNOOZE -> ChallengeType.NONE
     }
 
+    /** Guaranteed never snoozes. Challenge Dismissal can have snooze switched off. */
+    fun snoozeAllowed(): Boolean = when (alarmMode) {
+        AlarmMode.GUARANTEED -> false
+        AlarmMode.CHALLENGE_DISMISSAL -> autoSnoozeEnabled
+        else -> true
+    }
+
     fun isOnceOnly(): Boolean = daysOfWeek.isEmpty() && specificDateMillis == null
 
     fun getRepeatSummary(): String {
