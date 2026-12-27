@@ -137,7 +137,26 @@ object CustomToneManager {
         }
     }
 
+    /** The part of a tone to play, in milliseconds, or null to play all of it. */
+    fun getSegment(context: Context, uriString: String): Pair<Int, Int>? {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("segment_$uriString", null) ?: return null
+        val parts = saved.split(",").mapNotNull { it.toIntOrNull() }
+        return if (parts.size == 2 && parts[1] > parts[0]) parts[0] to parts[1] else null
+    }
+
+    fun setSegment(context: Context, uriString: String, segment: Pair<Int, Int>?) {
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (segment == null) {
+            editor.remove("segment_$uriString")
+        } else {
+            editor.putString("segment_$uriString", "${segment.first},${segment.second}")
+        }
+        editor.apply()
+    }
+
     fun removeCustomTone(context: Context, uriString: String) {
+        setSegment(context, uriString, null)
         try {
             val list = getSavedCustomTones(context).toMutableList()
             val target = list.find { it.uriString == uriString }

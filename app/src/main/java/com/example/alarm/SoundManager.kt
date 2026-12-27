@@ -160,6 +160,7 @@ object SoundManager {
         volume: Float,
         seekToPositionMs: Int = 0
     ): Pair<MediaPlayer, LoudnessEnhancer?> {
+        val segment = CustomToneManager.getSegment(context, soundUri)
         val player = MediaPlayer().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -176,11 +177,12 @@ object SoundManager {
                     Log.w(TAG, "Could not set preferred device on MediaPlayer: ${preferredDevice.type}", e)
                 }
             }
-            isLooping = true
+            isLooping = segment == null
             prepare()
-            if (seekToPositionMs > 0) {
+            val startAt = maxOf(seekToPositionMs, segment?.first ?: 0)
+            if (startAt > 0) {
                 try {
-                    seekTo(seekToPositionMs)
+                    seekTo(startAt.toLong(), MediaPlayer.SEEK_CLOSEST)
                 } catch (_: Exception) {}
             }
             setVolume(volume, volume)
@@ -196,7 +198,31 @@ object SoundManager {
             null
         }
 
+        if (segment != null) loopSegment(player, segment.first, segment.second)
+
         return player to enhancer
+    }
+
+    private fun loopSegment(player: MediaPlayer, startMs: Int, endMs: Int) {
+        val restart = {
+            player.seekTo(startMs.toLong(), MediaPlayer.SEEK_CLOSEST)
+            player.start()
+        }
+        // Covers a part that runs to the very end of the file
+        player.setOnCompletionListener { restart() }
+        val handler = Handler(Looper.getMainLooper())
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                // Stop watching once this player has been replaced or released
+                if (player !== speakerMediaPlayer && player !== btMediaPlayer) return
+                try {
+                    if (player.currentPosition >= endMs) restart()
+                } catch (_: Exception) {
+                    return
+                }
+                handler.postDelayed(this, 100L)
+            }
+        }, 100L)
     }
 
     private fun createAlarmAudioTrack(
@@ -648,7 +674,13 @@ object SoundManager {
         _liveVolumeFlow.value = 0f
     }
 
-    fun playPreview(context: Context, scope: CoroutineScope, soundTitle: String, soundUri: String?) {
+    fun playPreview(
+        context: Context,
+        scope: CoroutineScope,
+        soundTitle: String,
+        soundUri: String?,
+        segment: Pair<Int, Int>? = soundUri?.let { CustomToneManager.getSegment(context, it) }
+    ) {
         stopPreview()
 
         if (!soundUri.isNullOrBlank()) {
@@ -664,11 +696,12 @@ object SoundManager {
                     isLooping = false
                     setVolume(0.85f, 0.85f)
                     prepare()
+                    if (segment != null) seekTo(segment.first.toLong(), MediaPlayer.SEEK_CLOSEST)
                     start()
                 }
                 previewPlayer = player
                 previewJob = scope.launch {
-                    delay(7000)
+                    delay(segment?.let { (it.second - it.first).toLong().coerceAtMost(30_000L) } ?: 7000L)
                     stopPreview()
                 }
                 return

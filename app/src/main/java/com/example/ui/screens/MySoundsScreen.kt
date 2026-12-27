@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.example.alarm.CustomTone
 import com.example.alarm.CustomToneManager
 import com.example.alarm.SoundManager
+import com.example.ui.components.TrimSoundDialog
 import com.example.ui.components.VoiceRecorderDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +84,7 @@ fun MySoundsScreen(
     var showVoiceRecorder by remember { mutableStateOf(false) }
     var toneToRename by remember { mutableStateOf<CustomTone?>(null) }
     var renameInput by remember { mutableStateOf("") }
+    var toneToTrim by remember { mutableStateOf<CustomTone?>(null) }
 
     fun stopIfPlaying() {
         SoundManager.stopPreview()
@@ -96,6 +98,8 @@ fun MySoundsScreen(
             val saved = CustomToneManager.saveCustomToneFromUri(context, uri)
             if (saved != null) {
                 tones = CustomToneManager.getSavedCustomTones(context)
+                stopIfPlaying()
+                toneToTrim = saved
             }
         }
     }
@@ -304,6 +308,15 @@ fun MySoundsScreen(
                                     onDismissRequest = { menuOpen = false }
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("Choose part") },
+                                        onClick = {
+                                            menuOpen = false
+                                            stopIfPlaying()
+                                            toneToTrim = tone
+                                        },
+                                        modifier = Modifier.testTag("my_sounds_trim_${tone.fileName}")
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Rename") },
                                         leadingIcon = {
                                             Icon(Icons.Default.Edit, contentDescription = null)
@@ -351,6 +364,10 @@ fun MySoundsScreen(
                 showVoiceRecorder = false
             }
         )
+    }
+
+    toneToTrim?.let { target ->
+        TrimSoundDialog(tone = target, onDismiss = { toneToTrim = null })
     }
 
     toneToRename?.let { target ->
