@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +75,10 @@ fun TimersScreen(viewModel: ChronosViewModel) {
     val timers by viewModel.timers.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var subMode by remember { mutableStateOf(TimersSubMode.COUNTDOWNS) }
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -197,6 +208,13 @@ fun TimersScreen(viewModel: ChronosViewModel) {
             onDismiss = { showAddDialog = false },
             onConfirm = { label, totalSecs ->
                 viewModel.addTimer(label, totalSecs)
+                // Android 13 and later need permission before the countdown can show
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 showAddDialog = false
             }
         )

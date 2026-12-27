@@ -71,6 +71,10 @@
         </receiver>
 
         <receiver
+            android:name=".alarm.TimerReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".alarm.GroupResetReceiver"
             android:exported="false">
             <intent-filter>

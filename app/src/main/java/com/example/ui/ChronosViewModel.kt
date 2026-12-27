@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
+import androidx.core.app.NotificationManagerCompat
+import com.example.alarm.TimerReceiver
 
 data class ChronosTimer(
     val id: String = UUID.randomUUID().toString(),
@@ -243,27 +245,63 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // MULTIPLE TIMERS MANAGEMENT
+    /** When each running timer ends, on the SystemClock.elapsedRealtime() clock. */
+    private val timerEndTimes = mutableMapOf<String, Long>()
+
+    /** Applies a user change and keeps the system alarm and notification in step. */
+    private fun setTimers(updated: List<ChronosTimer>) {
+        val old = _timers.value.associateBy { it.id }
+        (old.keys - updated.map { it.id }.toSet()).forEach { id ->
+            timerEndTimes.remove(id)
+            TimerReceiver.cancel(app, id)
+        }
+        updated.forEach { timer ->
+            val before = old[timer.id]
+            if (timer.isRunning) {
+                val restarted = before == null || !before.isRunning ||
+                    before.totalSeconds != timer.totalSeconds ||
+                    before.remainingSeconds != timer.remainingSeconds
+                if (restarted) {
+                    timerEndTimes[timer.id] =
+                        SystemClock.elapsedRealtime() + timer.remainingSeconds * 1000L
+                }
+                val endsAt = timerEndTimes[timer.id]
+                if (endsAt != null && (restarted || before?.label != timer.label)) {
+                    TimerReceiver.schedule(app, timer.id, timer.label, endsAt)
+                }
+            } else if (before != null && before != timer && (before.isRunning || before.isFinished)) {
+                timerEndTimes.remove(timer.id)
+                TimerReceiver.cancel(app, timer.id)
+            }
+        }
+        _timers.value = updated
+    }
+
     private fun startTimerTicker() {
         timerTickerJob?.cancel()
         timerTickerJob = viewModelScope.launch {
+            launch { TimerReceiver.cancelledFromNotification.collect { resetTimer(it) } }
             while (isActive) {
-                delay(1000)
+                delay(250)
                 var justFinished = false
-                val updated = _timers.value.map { timer ->
-                    if (timer.isRunning && timer.remainingSeconds > 0) {
-                        val next = timer.remainingSeconds - 1
-                        if (next <= 0) {
+                val now = SystemClock.elapsedRealtime()
+                _timers.value = _timers.value.map { timer ->
+                    val endsAt = timerEndTimes[timer.id]
+                    if (!timer.isRunning || endsAt == null) {
+                        timer
+                    } else {
+                        // Read the clock, so time spent asleep in the background still counts
+                        val next = ((endsAt - now + 999L) / 1000L).coerceAtLeast(0L)
+                        if (next == 0L) {
                             justFinished = true
                             timer.copy(remainingSeconds = 0, isRunning = false, isFinished = true)
                         } else {
                             timer.copy(remainingSeconds = next)
                         }
-                    } else {
-                        timer
                     }
                 }
-                _timers.value = updated
-                if (justFinished) {
+                // The notification rings. This is only for when notifications are blocked.
+                if (justFinished && !NotificationManagerCompat.from(app).areNotificationsEnabled()) {
                     try {
                         com.example.alarm.SoundManager.playPreview(app, viewModelScope, "Cosmic Bell", null)
                         com.example.alarm.VibrationHelper.vibratePattern(app, com.example.data.model.VibrationPattern.HEARTBEAT)
@@ -282,17 +320,17 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
             isRunning = false,
             isFinished = false
         )
-        _timers.value = listOf(newTimer) + _timers.value
+        setTimers(listOf(newTimer) + _timers.value)
     }
 
     fun renameTimer(id: String, newName: String) {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.id == id) timer.copy(label = newName.ifBlank { "Timer" }) else timer
-        }
+        })
     }
 
     fun startPauseTimer(id: String) {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.id == id) {
                 if (timer.isFinished) {
                     timer.copy(remainingSeconds = timer.totalSeconds, isRunning = true, isFinished = false)
@@ -302,11 +340,11 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 timer
             }
-        }
+        })
     }
 
     fun startAllTimers() {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (!timer.isRunning && !timer.isFinished && timer.remainingSeconds > 0) {
                 timer.copy(isRunning = true)
             } else if (timer.isFinished) {
@@ -314,37 +352,37 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 timer
             }
-        }
+        })
     }
 
     fun pauseAllTimers() {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.isRunning) timer.copy(isRunning = false) else timer
-        }
+        })
     }
 
     fun resetAllTimers() {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             timer.copy(remainingSeconds = timer.totalSeconds, isRunning = false, isFinished = false)
-        }
+        })
     }
 
     fun resetTimer(id: String) {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.id == id) {
                 timer.copy(remainingSeconds = timer.totalSeconds, isRunning = false, isFinished = false)
             } else {
                 timer
             }
-        }
+        })
     }
 
     fun deleteTimer(id: String) {
-        _timers.value = _timers.value.filter { it.id != id }
+        setTimers(_timers.value.filter { it.id != id })
     }
 
     fun addTimeToTimer(id: String, extraSeconds: Long) {
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.id == id) {
                 val newRemaining = (timer.remainingSeconds + extraSeconds).coerceAtLeast(0L)
                 val newTotal = (timer.totalSeconds + extraSeconds).coerceAtLeast(newRemaining)
@@ -352,12 +390,12 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 timer
             }
-        }
+        })
     }
 
     fun updateTimer(id: String, newLabel: String, newTotalSeconds: Long) {
         val safeSeconds = newTotalSeconds.coerceAtLeast(1L)
-        _timers.value = _timers.value.map { timer ->
+        setTimers(_timers.value.map { timer ->
             if (timer.id == id) {
                 timer.copy(
                     label = newLabel.ifBlank { timer.label },
@@ -369,7 +407,7 @@ class ChronosViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 timer
             }
-        }
+        })
     }
 
     companion object {
